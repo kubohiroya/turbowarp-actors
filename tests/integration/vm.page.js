@@ -104,6 +104,9 @@ globalThis.exercise = async (language, compiled) => {
   const ref = api.getByKey(spriteRef, 'seat-1').value;
   const sameClone = !!ref && ref === api.find('Villager', 'Hanako').value;
   const count = api.list('Villager').value?.length;
+  let leak = false;
+  const listener = events.forTarget(clones[1]).receive({symbolId: 'hit'}, 'normal', () => { leak = true; });
+  if (!listener.ok) throw Error(listener.code);
   const delivery = await api.sendTo(ref, {symbolId: 'hit'}, 'arrived');
   const advance = async () => {
     for (let i = 0; i < 15; ++i) {
@@ -135,6 +138,7 @@ globalThis.exercise = async (language, compiled) => {
   const peers = [owner, ...clones];
   const ordinary = () => peers.map(t => [t.variables.calls.value, t.variables.ordinary.value]);
   const beforeSend = ordinary();
+  listener.value();
   await run('sendAll', backdrop);
   const afterSend = ordinary();
   const received = peers.map(t => [t.variables.hits.value, t.variables.inbox.value]);
@@ -192,5 +196,5 @@ globalThis.exercise = async (language, compiled) => {
   const cleared = nextRun.hasKey(spriteRef, 'seat-1');
   return {count, delivery, inbox, registeredKey, missingKey, received, unavailable,
     iterations: iterations.value, changes: added, last: last.value,
-    sameClone, released, rebound, restored, cleared, stale, beforeSend, afterSend, menu, blocked, reused, leakedPayload, port: !!runtime.getThreadExecutionPort};
+    sameClone, released, rebound, restored, cleared, stale, leak, beforeSend, afterSend, menu, blocked, reused, leakedPayload, port: !!runtime.getThreadExecutionPort};
 };
