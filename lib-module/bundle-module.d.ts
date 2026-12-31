@@ -7,3 +7,4 @@ export { ActorsExtension };
 export declare const bundleModuleMetadata: ExtensionModuleMetadata;
 /** The host owns the provider and registers the extension explicitly. */
 export declare function createExtension(scratch: ScratchApi, api?: Actors): ActorsExtension;
+export { installActors, ACTORS_PORT } from './runtime.js';

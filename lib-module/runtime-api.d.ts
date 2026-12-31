@@ -1,3 +1,4 @@
+import type { ActorVM } from './api.js';
 /** Structural host contract; owners may extend it for optional TurboWarp capabilities. */
 export interface TurboWarpExtension {
     getInfo(): Record<string, unknown>;
@@ -11,11 +12,15 @@ export interface ScratchTranslate {
     }, placeholders?: Record<string, string | number>): string;
 }
 export interface ScratchApi {
+    vm?: {
+        runtime: ActorVM;
+    };
     extensions: {
+        projectOpcode?(opcode: string): string;
         unsandboxed: boolean;
         register(extension: TurboWarpExtension): void;
     };
-    BlockType: Record<'COMMAND' | 'REPORTER' | 'BOOLEAN' | 'HAT', string>;
+    BlockType: Record<'COMMAND' | 'REPORTER' | 'BOOLEAN' | 'HAT', string> & Partial<Record<'LOOP' | 'EVENT', string>>;
     ArgumentType: Record<'STRING' | 'NUMBER' | 'BOOLEAN', string>;
     Cast: {
         toString(value: unknown): string;

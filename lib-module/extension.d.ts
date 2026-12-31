@@ -1,20 +1,118 @@
 import type { ScratchApi, TurboWarpExtension } from './runtime-api.js';
-import type { Actors } from './api.js';
+import { type Actors, type ActorTarget, type Thread } from './api.js';
+type Args = Record<string, unknown>;
+type Util = {
+    target: ActorTarget;
+    thread: Thread;
+};
+type LoopUtil = Util & {
+    stackFrame: object;
+    startBranch(branch: number, loop: boolean): void;
+};
 export declare class ActorsExtension implements TurboWarpExtension {
     private readonly scratch;
     readonly api?: Actors | undefined;
+    private readonly service?;
+    private readonly vm?;
+    private readonly errors;
+    private readonly loops;
+    private readonly owned;
     constructor(scratch: ScratchApi, api?: Actors | undefined);
+    dispose(): void;
     getInfo(): {
         id: string;
         name: string;
         docsURI: string;
         blockIconURI: string;
         blocks: {
+            disableMonitor?: boolean;
+            isEdgeActivated?: boolean;
+            shouldRestartExistingThreads?: boolean;
+            filter?: string[];
             opcode: string;
             blockType: string;
             text: string;
-            arguments: {};
+            arguments: {
+                [k: string]: {
+                    type: string;
+                    menu: string;
+                } | {
+                    type: string;
+                    defaultValue: string;
+                } | {
+                    type: string;
+                    defaultValue: string;
+                };
+            };
         }[];
+        menus: {
+            properties: {
+                items: {
+                    text: string;
+                    value: string;
+                }[];
+                acceptReporters: boolean;
+            };
+            kinds: {
+                items: {
+                    text: string;
+                    value: string;
+                }[];
+                acceptReporters: boolean;
+            };
+            sprites: {
+                acceptReporters: boolean;
+                items: string;
+            };
+            watchSprites: {
+                acceptReporters: boolean;
+                items: string;
+            };
+            events: {
+                acceptReporters: boolean;
+                items: string;
+            };
+            directEvents: {
+                acceptReporters: boolean;
+                items: string;
+            };
+            variables: {
+                acceptReporters: boolean;
+                items: string;
+            };
+        };
     };
-    hasProvider(): boolean;
+    spriteItems(): string[] | {
+        text: string;
+        value: string;
+    }[];
+    eventItems(targetId?: string): "" | {
+        text: string;
+        value: string;
+    }[];
+    variableItems(targetId?: string): {
+        text: string;
+        value: string;
+    }[];
+    hasProvider(_args?: Args, util?: Util): boolean;
+    private port;
+    private result;
+    lastError(_: Args, { thread }: Util): string;
+    count(args: Args, util: Util): string | number;
+    isClone(_: Args, util: Util): boolean;
+    self(_: Args, util: Util): string;
+    nameSelf(args: Args, util: Util): void;
+    myName(_: Args, util: Util): string;
+    find(args: Args, util: Util): string;
+    valid(args: Args, util: Util): boolean;
+    private stack;
+    forEach(args: Args, util: LoopUtil): void;
+    current(_: Args, { thread }: Util): string;
+    read(args: Args, util: Util): string | number | boolean;
+    readVariable(args: Args, util: Util): string | number | boolean;
+    findWhere(args: Args, util: Util): Promise<unknown>;
+    sendTo(args: Args, util: Util): Promise<void>;
+    eventData(_: Args, { thread }: Util): string | number | boolean;
+    changeProperty(args: Args, { thread }: Util): string | number | boolean;
 }
+export {};

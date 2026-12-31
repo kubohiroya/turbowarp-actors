@@ -17,3 +17,4 @@ export const bundleModuleMetadata: ExtensionModuleMetadata = Object.freeze({
 export function createExtension(scratch: ScratchApi, api?: Actors): ActorsExtension {
   return new ActorsExtension(scratch, api);
 }
+export {installActors, ACTORS_PORT} from './runtime.js';

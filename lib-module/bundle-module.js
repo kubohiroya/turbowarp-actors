@@ -10,3 +10,4 @@ export const bundleModuleMetadata = Object.freeze({
 export function createExtension(scratch, api) {
     return new ActorsExtension(scratch, api);
 }
+export { installActors, ACTORS_PORT } from './runtime.js';

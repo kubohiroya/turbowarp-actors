@@ -1,13 +1,70 @@
 import {extensionConfig} from './config.js';
 import definitions from './block-definitions.json' with {type: 'json'};
 import type {ScratchApi, TurboWarpExtension} from './runtime-api.js';
-import type {Actors} from './api.js';
+import {error, success, type Actor, type Actors, type ActorService, type ActorTarget,
+  type ActorVM, type Ref, type Result, type Thread, type VariableRef} from './api.js';
+import {events, symbols} from './delivery.js';
+import {original, spriteName} from './registry.js';
+import {ACTORS_PORT, installActors} from './runtime.js';
+
+type Args = Record<string, unknown>;
+type Util = {target: ActorTarget; thread: Thread};
+type LoopUtil = Util & {stackFrame: object; startBranch(branch: number, loop: boolean): void};
+type Loop = {frame: object; refs: readonly Ref[]; index: number};
+type MenuItem = {value: string; text: string};
+const properties = {ref: '参照', sprite: 'スプライト', name: '名前', x: 'x座標', y: 'y座標',
+  direction: '向き', size: '大きさ', visible: '表示中'};
+const none = [{text: '—', value: ''}];
+function asReporter(result: Result<unknown> | undefined) {
+  if (!result?.ok) return result;
+  const value = result.value;
+  if (value == null) return success('');
+  if (typeof value === 'string' || typeof value === 'boolean' || typeof value === 'number') return success(value);
+  try {
+    const text = JSON.stringify(value);
+    if (text !== undefined) return success(text);
+  } catch { /* Circular values cannot be represented as Scratch text. */ }
+  return error('INVALID_VALUE');
+}
+
+function property(actor: Actor, key: unknown) {
+  return typeof key === 'string' && Object.hasOwn(properties, key) ?
+    success(actor[key as keyof Actor]) : error('INVALID_PROPERTY');
+}
+
+function variableRef(value: unknown): VariableRef | undefined {
+  try {
+    const parsed = typeof value === 'string' ? JSON.parse(value) : value;
+    if (typeof parsed?.ownerId === 'string' && typeof parsed.variableId === 'string') return parsed;
+  } catch { /* A missing or obsolete choice cannot address a variable. */ }
+}
 
 export class ActorsExtension implements TurboWarpExtension {
-  constructor(private readonly scratch: ScratchApi, readonly api?: Actors) {}
+  private readonly service?: ActorService;
+  private readonly vm?: ActorVM;
+  private readonly errors = new WeakMap<Thread, string>();
+  private readonly loops = new WeakMap<Thread, Loop[]>();
+  private readonly owned: boolean;
+
+  constructor(private readonly scratch: ScratchApi, readonly api?: Actors) {
+    const vm = scratch.vm?.runtime;
+    this.owned = !api && !!vm && !Reflect.has(vm, ACTORS_PORT);
+    if (vm) {
+      this.vm = vm;
+      if (!api) this.service = installActors(vm, {
+        projectOpcode: local => scratch.extensions.projectOpcode?.(local) ?? extensionConfig.id + '_' + local
+      });
+    }
+  }
+
+  dispose() {
+    if (this.owned) this.service?.dispose();
+  }
 
   getInfo() {
     const japanese = this.scratch.translate.language?.split('-')[0] === 'ja';
+    const choices = (values: Record<string, string>) =>
+      Object.entries(values).map(([value, label]) => ({text: japanese ? label : value, value}));
     return {
       id: extensionConfig.id,
       name: japanese ? 'アクター' : this.scratch.translate(definitions.extensionName),
@@ -15,14 +72,166 @@ export class ActorsExtension implements TurboWarpExtension {
       blockIconURI: extensionConfig.blockIconURI,
       blocks: definitions.blocks.map(block => ({
         opcode: block.opcode,
-        blockType: this.scratch.BlockType.BOOLEAN,
-        text: japanese ? 'アクター API に接続している' : this.scratch.translate(block.text),
-        arguments: block.arguments
-      }))
+        blockType: this.scratch.BlockType[block.blockType as keyof ScratchApi['BlockType']] ??
+          block.blockType.toLowerCase(),
+        text: japanese ? block.ja : this.scratch.translate(block.text),
+        arguments: Object.fromEntries(Object.entries(block.arguments).map(([key, arg]) =>
+          [key, {...arg, type: this.scratch.ArgumentType.STRING}])),
+        ...(block.opcode === 'whenChanged' ? {filter: ['stage']} :
+          block.opcode === 'whenAddressed' ? {filter: ['sprite']} : {}),
+        ...(block.blockType === 'EVENT' ? {isEdgeActivated: false, shouldRestartExistingThreads: false} : {}),
+        ...(block.blockType === 'REPORTER' ? {disableMonitor: true} : {})
+      })),
+      menus: {
+        ...definitions.menus,
+        properties: {...definitions.menus.properties, items: choices(properties)},
+        kinds: {...definitions.menus.kinds, items: choices({added: '増えた', removed: '消えた'})}
+      }
     };
   }
 
-  hasProvider(): boolean {
-    return this.api != null;
+  spriteItems() {
+    const items = this.vm?.targets.filter(original).map(spriteName) ?? [];
+    return items.length ? items : none;
+  }
+
+  eventItems(targetId?: string) {
+    const id = targetId ?? this.vm?.getEditingTarget?.()?.id;
+    const items = this.vm && id && symbols(this.vm)?.menuItems?.(id, 'event');
+    return items?.length ? items : none;
+  }
+
+  variableItems(targetId?: string) {
+    const id = targetId ?? this.vm?.getEditingTarget?.()?.id;
+    const provider = this.service?.publicVariables();
+    const items: MenuItem[] = [];
+    if (id && provider?.list) for (const owner of this.vm?.targets.filter(original) ?? []) {
+      for (const {name, variableId} of provider.list(id, owner.id)) {
+        items.push({text: spriteName(owner) + ' / ' + name, value: JSON.stringify({ownerId: owner.id, variableId})});
+      }
+    }
+    return items.length ? items : none;
+  }
+
+  hasProvider(_args?: Args, util?: Util) {
+    if (util) this.errors.delete(util.thread);
+    return !!this.api || (!!this.vm && !!this.service && Reflect.get(this.vm, ACTORS_PORT) === this.service);
+  }
+
+  private port(util: Util): Actors | undefined {
+    return this.api ?? this.service?.forTarget(util.target);
+  }
+
+  private result<T>(thread: Thread, result?: Result<T>, fallback = ''): T | string {
+    if (result?.ok) {
+      this.errors.delete(thread);
+      return result.value;
+    }
+    this.errors.set(thread, result?.code ?? 'UNAVAILABLE');
+    return fallback;
+  }
+
+  lastError(_: Args, {thread}: Util) { return this.errors.get(thread) ?? ''; }
+
+  count(args: Args, util: Util) {
+    const refs = this.port(util)?.list(String(args.SPRITE));
+    return this.result(util.thread, refs?.ok ? success(refs.value.length) : refs);
+  }
+
+  isClone(_: Args, util: Util) {
+    const port = this.port(util);
+    return this.result(util.thread, port && success(!!port.self())) === true;
+  }
+
+  self(_: Args, util: Util) {
+    const port = this.port(util);
+    return this.result(util.thread, port && success(port.self() ?? ''));
+  }
+
+  nameSelf(args: Args, util: Util) {
+    this.result(util.thread, this.port(util)?.nameSelf(String(args.NAME)));
+  }
+
+  myName(_: Args, util: Util) {
+    const port = this.port(util);
+    const ref = port?.self();
+    const actor = ref ? port?.read(ref) : port && error('NOT_CLONE');
+    return this.result(util.thread, actor?.ok ? success(actor.value.name) : actor);
+  }
+
+  find(args: Args, util: Util) {
+    return this.result(util.thread, this.port(util)?.find(String(args.SPRITE), String(args.NAME)));
+  }
+
+  valid(args: Args, util: Util) {
+    const port = this.port(util);
+    return this.result(util.thread, port && success(port.valid(String(args.REF)))) === true;
+  }
+
+  private stack(thread: Thread) {
+    const frames = thread.stackFrames;
+    let stack = this.loops.get(thread) ?? [];
+    if (!thread.isCompiled && frames?.length) stack = stack.filter(loop => frames.some(f => f.executionContext === loop.frame));
+    this.loops.set(thread, stack);
+    return stack;
+  }
+
+  forEach(args: Args, util: LoopUtil) {
+    const {thread, stackFrame} = util;
+    const stack = this.stack(thread);
+    const port = this.port(util);
+    let loop = stack.find(entry => entry.frame === stackFrame);
+    if (!loop) {
+      const result = port?.list(String(args.SPRITE));
+      if (!result?.ok) { this.result(thread, result); return; }
+      loop = {frame: stackFrame, refs: result.value, index: -1};
+      stack.push(loop);
+    }
+    this.errors.delete(thread);
+    while (++loop.index < loop.refs.length) {
+      if (!port?.valid(loop.refs[loop.index]!)) continue;
+      util.startBranch(1, true);
+      return;
+    }
+    stack.splice(stack.indexOf(loop));
+  }
+
+  current(_: Args, {thread}: Util) {
+    const loop = this.stack(thread).at(-1);
+    return this.result(thread, loop ? success(loop.refs[loop.index]!) : error('OUTSIDE_LOOP'));
+  }
+
+  read(args: Args, util: Util) {
+    const actor = this.port(util)?.read(String(args.REF));
+    return this.result(util.thread, actor?.ok ? property(actor.value, args.PROPERTY) : actor);
+  }
+
+  readVariable(args: Args, util: Util) {
+    const variable = variableRef(args.VARIABLE);
+    return this.result(util.thread, asReporter(variable ?
+      this.port(util)?.readVariable(String(args.REF), variable) : error('INVALID_VARIABLE')));
+  }
+
+  async findWhere(args: Args, util: Util) {
+    const {thread} = util;
+    const owner = this.vm?.targets.find(t => original(t) && spriteName(t) === String(args.SPRITE));
+    if (!owner) return this.result(thread, error('NOT_FOUND'));
+    const refs = await this.port(util)?.findWhere({ownerId: owner.id}, String(args.PREDICATE));
+    return this.result(thread, refs?.ok ? success(JSON.stringify(refs.value)) : refs);
+  }
+
+  async sendTo(args: Args, util: Util) {
+    const {thread} = util;
+    this.result(thread, await this.port(util)?.sendTo(String(args.REF), args.EVENT, args.DATA));
+  }
+
+  eventData(_: Args, {thread}: Util) {
+    const context = this.vm && events(this.vm)?.contextFor(thread);
+    return this.result(thread, asReporter(context?.kind === 'targeted' ? success(context.data) : error('OUTSIDE_EVENT')));
+  }
+
+  changeProperty(args: Args, {thread}: Util) {
+    const actor = this.service?.snapshotFor(thread);
+    return this.result(thread, actor ? property(actor, args.PROPERTY) : error('OUTSIDE_CHANGE'));
   }
 }

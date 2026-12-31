@@ -4,15 +4,54 @@
 
 [English](README.md) | 日本語
 
-スプライトとクローンを個体ごとに識別し、公開状態の取得と個別通知を扱います。 [#429](https://github.com/kubohiroya/turbowarp-plus-packages/issues/429) の開発用の初期構成です。機能本体は今後実装します。
+「村人」のクローンを名前で探し、その個体だけにイベントを送れます。Plus Editor の一覧を開く必要はありません。単体版 `dist/turbowarp-actors.js` は VM の参照が必要なので、サンドボックス外で読み込んでください。開発用 ID は `kubohiroyaactors` です。[19 ブロックの定義](src/block-definitions.json) と [公開 API](src/api.ts) は暫定です。
 
-## 現在の動作
+## 作品例
 
-「アクター API に接続している」は、ホストからこのインスタンスに API の提供元が渡されたかを調べます。単体の `dist/turbowarp-actors.js` を読み込むと、このブロックが1個登録され、照会結果は偽になります。通信やバックグラウンド処理は開始しません。開発用 ID `kubohiroyaactors` と opcode `hasProvider` は暫定です。
+1. スプライト「村人」に、このスプライトのみの変数 `actorName` を作ります。3体のクローンを作り、各クローンで「自分のアクター名を … にする」を実行して別々に命名します。空文字で解除できます。直接編集も反映します。
+2. Named Values で用途がイベントの全体シンボル「到着」を作ります。村人の「自分宛ての [到着] が届くたびに」に「自分宛てのイベントの内容」を言うブロックをつなぎます。
+3. ステージで「[村人] の [花子] の参照」を取得し、この参照に「到着」を「ようこそ」とともに送ります。花子だけが「ようこそ」と言います。通常の受信や標準メッセージには配送しません。
+4. 「[村人] の各クローンについて」の中で「現在の参照」の x 座標を調べられます。反復は呼出元で生成順に進み、無名も含みます。途中で消えた個体は飛ばし、新しい個体は次回に回します。ステージの増減ハットでは、次のステップから「その個体の [名前]」などで最後の状態を読めます。同一ステップ内に生成・消滅した個体は通知しません。
+
+## ホストへの接続
+
+次は新しい VM に一度だけ接続する例です。対応版の Named Values と Events を使います。すでに提供済みのサービスはホストで共有してください。import だけでは登録しません。実行中の `util.target` とシンボル ID から `notify(util.target, '村人', '花子', symbolId)` を呼びます。シンボル ID は表示名と区別してください。
+
+```js
+import {createExtension as values} from '@kubohiroya/turbowarp-named-values'
+import {installEvents} from '@kubohiroya/turbowarp-events'
+import {createExtension, installActors} from '@kubohiroya/turbowarp-actors'
+
+export function register(scratch) {
+  const runtime = scratch.vm.runtime
+  scratch.extensions.register(values(scratch))
+  const events = installEvents(runtime)
+  const extension = createExtension(scratch)
+  scratch.extensions.register(extension)
+  const actors = installActors(runtime)
+
+  return {
+    async notify(caller, sprite, name, symbolId) {
+      const api = actors.forTarget(caller)
+      const match = api.find(sprite, name)
+      if (!match.ok) return match
+      return api.sendTo(match.value, {symbolId}, 'arrived')
+    },
+    dispose() {
+      actors.dispose()
+      events.dispose()
+    }
+  }
+}
+```
+
+- `installActors(runtime)` は VM ごとに同じサービスを返します。初回に `{projectOpcode, publicVariables}` を指定できます。ホストは実体を `forTarget` に渡します。ハットは Plus VM の `getThreadExecutionPort().startScript` と実行通知を使います。Events の `attachContext` で受信中のスレッドに内容を結び、終了・中断で解除します。`sendTo` は受理件数を返し、該当なしは成功で 0 です。
+- `read(ref)` は参照、スプライト名、名前、座標、向き、大きさ、表示状態の読み取り専用の写しを返します。`readVariable(ref, {ownerId, variableId})` は原本とクローンにある専用変数に限定し、公開判定と値の取得を [Named Values の予定のポート](https://github.com/kubohiroya/turbowarp-plus-packages/issues/453) に委譲します。代替ポートで検証済みです。`findWhere({ownerId}, predicate)` は Named Functions に関数名または捕捉付きの関数参照の JSON 文字列と各参照を順次渡します。真偽値だけを受け付け、ブロックは JSON の配列を返します。
+- 参照は同一 VM の1回の実行内でのみ有効です。停止、次の緑の旗、作品切替で待機と `onChange` 購読も破棄します。再実行時に `forTarget` で取得し直してください。購読ごとの解除関数もあります。API の失敗は `{ok:false, code}` で、例に `STALE_REF`、`NOT_FOUND`、`AMBIGUOUS`、`UNAVAILABLE` があります。ブロックは空文字または偽を返し、エラーは同じスレッドの次の成功まで「直前のアクター操作のエラー」で読めます。
 
 ## ビルドと検証
 
-Node.js 26 と pnpm 11.28.8 を使用します。単体版、マニフェスト、型定義付きの ESM モジュールを生成します。
+Node.js 26 と pnpm 11.28.8 を使います。単体版、マニフェスト、型付き ESM を生成します。
 
 ```sh
 pnpm install --frozen-lockfile
@@ -20,17 +59,9 @@ pnpm build
 pnpm check
 ```
 
-## ホストへの接続例
+隣にビルド済みの `turbowarp-events` と `turbowarp-named-values` があり、後者のテスト用依存と Playwright Chromium が利用可能なら、`node tests/integration/run.mjs` でヘッドレスの実 VM を検証できます。日英、コンパイラー有効・無効で3体の反復、増加ハット、個別受信、満杯時の削除・同名再作成、全停止を確認します。配布 HTML と既存作品の回帰確認は [互換性試験](https://github.com/kubohiroya/turbowarp-plus-packages/issues/447) に残ります。
 
-ビルド後のローカルパッケージまたは `/bundle-module` を参照します。インポート時にブロックは登録されません。[Actors の契約案](src/api.ts) に沿った実装をホスト側から渡し、その寿命もホスト側で管理します。
-
-```ts
-import {createExtension, type Actors, type ScratchApi} from '@kubohiroya/turbowarp-actors';
-
-export function register(scratch: ScratchApi, api: Actors) {
-  scratch.extensions.register(createExtension(scratch, api));
-}
-```
+切り戻すときはサービスを `dispose()` してホストの結線を外し、固定版を戻します。保存済み作品の変数やブロックを削除せず、使用中の作品には対応版を残してください。
 
 ## 関連 Issue
 
