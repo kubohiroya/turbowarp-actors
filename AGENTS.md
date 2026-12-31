@@ -1,7 +1,7 @@
-# turbowarp-actors 作業規約
+# turbowarp-clones 作業規約
 
 - 仕様と進捗の正本は [担当 Issue #429](https://github.com/kubohiroya/turbowarp-plus-packages/issues/429) と [Epic #442](https://github.com/kubohiroya/turbowarp-plus-packages/issues/442)。関連する依存と完了条件を着手前に確認する。
-- スプライトとクローンを個体ごとに識別し、公開状態の取得と個別通知を扱います。 機能本体、API、日英のブロック文言、テストはこのリポジトリで管理する。Plus Editor は版固定と結線を担当する。
+- スプライトごとにクローンを識別し、個体変数・状態の取得と個別通知を扱う。 機能本体、API、日英のブロック文言、テストはこのリポジトリで管理する。Plus Editor は版固定と結線を担当する。
 - `src/api.ts` は契約案。外部パッケージの内部実装を複製せず、公開 API で接続する。VM 間で実行状態を共有しない。
 - `src/bundle-module.ts` は読み込み時に登録しない。単体版の登録は `src/index.ts` に限定する。実装前の機能を利用可能と表示しない。
 - 拡張 ID と opcode の確定は [Epic の決定表](https://github.com/kubohiroya/turbowarp-plus-packages/issues/442)に記録する。保存済みの ID を無断で変更しない。外部リソースが必要になれば利用宣言と許可処理を先に整備する。

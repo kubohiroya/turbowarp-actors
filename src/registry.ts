@@ -1,24 +1,24 @@
-import {error, success, type Actor, type ActorTarget, type ActorVM, type Ref, type Result} from './api.js';
+import {error, success, type Clone, type CloneTarget, type CloneVM, type Ref, type Result} from './api.js';
 
-export const spriteName = (target: ActorTarget) => target.getName?.() ?? target.sprite?.name ?? '';
-export const original = (target: ActorTarget) => !target.isStage && target.isOriginal !== false && !!target.sprite;
+export const spriteName = (target: CloneTarget) => target.getName?.() ?? target.sprite?.name ?? '';
+export const original = (target: CloneTarget) => !target.isStage && target.isOriginal !== false && !!target.sprite;
 export const localScalar = (variable: {isCloud?: boolean; type: string}) => variable.type === '' && !variable.isCloud;
-const nameVariable = (target: ActorTarget) => Object.values(target.variables ?? {})
+const nameVariable = (target: CloneTarget) => Object.values(target.variables ?? {})
   .find(variable => localScalar(variable) && variable.name === 'actorName');
-const actorName = (target: ActorTarget) => String(nameVariable(target)?.value ?? '').trim();
+const actorName = (target: CloneTarget) => String(nameVariable(target)?.value ?? '').trim();
 
-type Entry = {target: ActorTarget; owner: ActorTarget; ref: Ref};
+type Entry = {target: CloneTarget; owner: CloneTarget; ref: Ref};
 
 export class Registry {
-  private refs = new WeakMap<ActorTarget, Ref>();
+  private refs = new WeakMap<CloneTarget, Ref>();
   private entries = new Map<Ref, Entry>();
   private sequence = 0;
   private readonly namespace = Array.from(crypto.getRandomValues(new Uint8Array(16)),
     byte => byte.toString(16).padStart(2, '0')).join('');
 
-  constructor(private readonly vm: ActorVM) {}
+  constructor(private readonly vm: CloneVM) {}
 
-  remove(target: ActorTarget) {
+  remove(target: CloneTarget) {
     for (const entry of this.entries.values()) {
       if (entry.target === target || entry.owner === target) this.drop(entry);
     }
@@ -60,12 +60,12 @@ export class Registry {
     return entry;
   }
 
-  self(target: ActorTarget) {
+  self(target: CloneTarget) {
     this.sync();
     return this.refs.get(target) ?? null;
   }
 
-  snapshot({ref, target, owner}: Entry): Actor {
+  snapshot({ref, target, owner}: Entry): Clone {
     return Object.freeze({ref, sprite: spriteName(owner), name: actorName(target),
       x: target.x ?? 0, y: target.y ?? 0, size: target.size ?? 100, direction: target.direction ?? 90,
       visible: target.visible ?? true});
@@ -86,7 +86,7 @@ export class Registry {
     return success(matches.value[0]!);
   }
 
-  nameSelf(target: ActorTarget, input: string) {
+  nameSelf(target: CloneTarget, input: string) {
     if (!this.self(target)) return error('NOT_CLONE');
     const variable = nameVariable(target);
     if (!variable) return error('NO_VARIABLE');

@@ -1,13 +1,13 @@
-import { type Actor, type ActorTarget, type ActorVM, type Ref, type Result } from './api.js';
-export declare const spriteName: (target: ActorTarget) => string;
-export declare const original: (target: ActorTarget) => boolean;
+import { type Clone, type CloneTarget, type CloneVM, type Ref, type Result } from './api.js';
+export declare const spriteName: (target: CloneTarget) => string;
+export declare const original: (target: CloneTarget) => boolean;
 export declare const localScalar: (variable: {
     isCloud?: boolean;
     type: string;
 }) => boolean;
 type Entry = {
-    target: ActorTarget;
-    owner: ActorTarget;
+    target: CloneTarget;
+    owner: CloneTarget;
     ref: Ref;
 };
 export declare class Registry {
@@ -16,13 +16,13 @@ export declare class Registry {
     private entries;
     private sequence;
     private readonly namespace;
-    constructor(vm: ActorVM);
-    remove(target: ActorTarget): void;
+    constructor(vm: CloneVM);
+    remove(target: CloneTarget): void;
     private drop;
     sync(): MapIterator<Entry>;
     entry(ref: Ref): Entry | undefined;
-    self(target: ActorTarget): string | null;
-    snapshot({ ref, target, owner }: Entry): Actor;
+    self(target: CloneTarget): string | null;
+    snapshot({ ref, target, owner }: Entry): Clone;
     list(sprite: string, name?: string): Result<readonly Ref[]>;
     find(sprite: string, name: string): {
         ok: false;
@@ -31,7 +31,7 @@ export declare class Registry {
         ok: true;
         value: string;
     };
-    nameSelf(target: ActorTarget, input: string): {
+    nameSelf(target: CloneTarget, input: string): {
         ok: false;
         code: string;
     } | {

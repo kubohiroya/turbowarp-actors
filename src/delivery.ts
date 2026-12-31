@@ -1,4 +1,4 @@
-import {error, success, type Actor, type ActorTarget, type ActorVM, type EventRef,
+import {error, success, type Clone, type CloneTarget, type CloneVM, type EventRef,
   type Result, type Thread} from './api.js';
 import type {Registry} from './registry.js';
 
@@ -12,43 +12,43 @@ interface Context {kind: string; signal: AbortSignal; data: unknown}
 interface TargetEvents {
   receive(event: EventRef, id: string, handle: (context: Context) => Promise<void>,
     options: {targeted: true}): Result<() => void>;
-  deliverTo(target: ActorTarget, event: EventRef, data: unknown): Promise<Result<{accepted: number}>>;
+  deliverTo(target: CloneTarget, event: EventRef, data: unknown): Promise<Result<{accepted: number}>>;
 }
 interface Events {
   version: 1;
-  forTarget(target: ActorTarget): TargetEvents;
+  forTarget(target: CloneTarget): TargetEvents;
   capabilities(): {targeted: boolean};
   attachContext(thread: object, context: Context): () => void;
   contextFor(thread: object): Context | undefined;
 }
 type Registration = {port: TargetEvents; value: string; remove: () => void};
-type Run = {target: ActorTarget; finish: (stop?: boolean) => void};
+type Run = {target: CloneTarget; finish: (stop?: boolean) => void};
 
-export function symbols(vm: ActorVM): Symbols | undefined {
+export function symbols(vm: CloneVM): Symbols | undefined {
   return Reflect.get(vm, symbolsKey);
 }
 
-export function events(vm: ActorVM): Events | undefined {
+export function events(vm: CloneVM): Events | undefined {
   const service: Events | undefined = Reflect.get(vm, eventsKey);
   if (service?.version === 1 && service.capabilities().targeted) return service;
 }
 
 export class Delivery {
-  private readonly hats = new Map<ActorTarget, Map<string, Registration>>();
+  private readonly hats = new Map<CloneTarget, Map<string, Registration>>();
   private readonly running = new Map<Thread, Run>();
-  readonly changes = new WeakMap<object, Actor>();
+  readonly changes = new WeakMap<object, Clone>();
   private menus: Symbols | undefined;
 
-  constructor(private readonly vm: ActorVM, private readonly opcode: (key: string) => string) {}
+  constructor(private readonly vm: CloneVM, private readonly opcode: (key: string) => string) {}
 
-  private async launch(target: ActorTarget, id: string, event?: {service: Events; context: Context}, actor?: Actor) {
+  private async launch(target: CloneTarget, id: string, event?: {service: Events; context: Context}, clone?: Clone) {
     const engine = this.vm.getThreadExecutionPort?.();
     if (!engine || !this.vm.threads || !this.vm.targets.includes(target)) throw Error('UNAVAILABLE');
     const thread = engine.startScript(id, target);
     let detach: (() => void) | undefined;
     try {
       if (event) detach = event.service.attachContext(thread, event.context);
-      if (actor) this.changes.set(thread, actor);
+      if (clone) this.changes.set(thread, clone);
     } catch (cause) {
       this.vm._stopThread?.(thread);
       throw cause;
@@ -70,14 +70,14 @@ export class Delivery {
     });
   }
 
-  changed(kind: 'added' | 'removed', actor: Actor) {
+  changed(kind: 'added' | 'removed', clone: Clone) {
     const stage = this.vm.targets.find(target => target.isStage);
     if (!stage?.blocks?.getScripts) return;
     for (const id of stage.blocks.getScripts()) {
       const block = stage.blocks.getBlock(id);
-      if (block?.opcode === this.opcode('whenChanged') && block.fields?.SPRITE?.value === actor.sprite &&
+      if (block?.opcode === this.opcode('whenChanged') && block.fields?.SPRITE?.value === clone.sprite &&
           block.fields?.KIND?.value === kind) {
-        void this.launch(stage, id, undefined, actor).catch(() => { /* Host does not support launching hats. */ });
+        void this.launch(stage, id, undefined, clone).catch(() => { /* Host does not support launching hats. */ });
       }
     }
   }
@@ -90,7 +90,7 @@ export class Delivery {
     }
   }
 
-  private index(target: ActorTarget, service?: Events) {
+  private index(target: CloneTarget, service?: Events) {
     const registrations = this.hats.get(target) ?? new Map<string, Registration>();
     const seen = new Set<string>();
     if (service?.attachContext && this.vm.threads && this.vm.getThreadExecutionPort && target.blocks?.getScripts) {
@@ -132,7 +132,7 @@ export class Delivery {
     if (service || this.hats.size) for (const target of clones) this.index(target, service);
   }
 
-  async send(registry: Registry, caller: ActorTarget, ref: string, event: EventRef,
+  async send(registry: Registry, caller: CloneTarget, ref: string, event: EventRef,
     data: unknown): Promise<Result<number>> {
     const entry = registry.entry(ref);
     if (!entry) return error('STALE_REF');
@@ -148,7 +148,7 @@ export class Delivery {
     }
   }
 
-  remove(target: ActorTarget) {
+  remove(target: CloneTarget) {
     const registrations = this.hats.get(target);
     this.hats.delete(target);
     if (registrations) for (const entry of registrations.values()) entry.remove();

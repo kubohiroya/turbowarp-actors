@@ -1,7 +1,7 @@
 import {describe, expect, it, vi} from 'vitest';
 import {readFileSync} from 'node:fs';
 import {parseExtensionBuildSettings} from '@kubohiroya/turbowarp-extension-manifest/build-profile';
-import {bundleModuleMetadata, createExtension, type Actors, type ScratchApi} from '../src/bundle-module.js';
+import {bundleModuleMetadata, createExtension, type Clones, type ScratchApi} from '../src/bundle-module.js';
 import {extensionConfig} from '../src/config.js';
 import definitions from '../src/block-definitions.json' with {type: 'json'};
 
@@ -16,7 +16,7 @@ function host(language: string): ScratchApi {
   };
 }
 
-describe('Actors', () => {
+describe('Clones', () => {
   it('matches the build settings, block definition and icon', () => {
     expect(parseExtensionBuildSettings(extensionConfig).id).toBe('kubohiroyaactors');
     expect(bundleModuleMetadata.id).toBe(extensionConfig.id);
@@ -25,6 +25,8 @@ describe('Actors', () => {
     const scratch = host('en');
     const instance = createExtension(scratch);
     expect(scratch.extensions.register).not.toHaveBeenCalled();
+    expect(instance.getInfo().name).toBe('Clones');
+    expect(extensionConfig.slug).toBe('turbowarp-clones');
     expect(instance.getInfo().blocks).toHaveLength(21);
     expect(instance.getInfo().blocks[0]).toEqual({
       opcode: 'hasProvider', blockType: 'Boolean', text: definitions.blocks[0]!.text, arguments: {}
@@ -33,11 +35,11 @@ describe('Actors', () => {
   });
 
   it('keeps provider state per instance and never calls it during inspection', () => {
-    const provider = new Proxy({} as Actors, {get() { throw Error('unexpected provider access'); }});
+    const provider = new Proxy({} as Clones, {get() { throw Error('unexpected provider access'); }});
     const scratch = host('ja-JP');
     const connected = createExtension(scratch, provider);
-    expect(connected.getInfo().name).toBe('アクター');
-    expect(connected.getInfo().blocks[0]?.text).toBe('アクター API に接続している');
+    expect(connected.getInfo().name).toBe('クローン');
+    expect(connected.getInfo().blocks[0]?.text).toBe('クローン API に接続している');
     expect(connected.api).toBe(provider);
     expect(connected.hasProvider()).toBe(true);
     expect(createExtension(scratch).hasProvider()).toBe(false);

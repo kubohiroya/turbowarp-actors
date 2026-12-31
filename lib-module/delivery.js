@@ -17,7 +17,7 @@ export class Delivery {
         this.running = new Map();
         this.changes = new WeakMap();
     }
-    async launch(target, id, event, actor) {
+    async launch(target, id, event, clone) {
         const engine = this.vm.getThreadExecutionPort?.();
         if (!engine || !this.vm.threads || !this.vm.targets.includes(target))
             throw Error('UNAVAILABLE');
@@ -26,8 +26,8 @@ export class Delivery {
         try {
             if (event)
                 detach = event.service.attachContext(thread, event.context);
-            if (actor)
-                this.changes.set(thread, actor);
+            if (clone)
+                this.changes.set(thread, clone);
         }
         catch (cause) {
             this.vm._stopThread?.(thread);
@@ -52,15 +52,15 @@ export class Delivery {
                 abort();
         });
     }
-    changed(kind, actor) {
+    changed(kind, clone) {
         const stage = this.vm.targets.find(target => target.isStage);
         if (!stage?.blocks?.getScripts)
             return;
         for (const id of stage.blocks.getScripts()) {
             const block = stage.blocks.getBlock(id);
-            if (block?.opcode === this.opcode('whenChanged') && block.fields?.SPRITE?.value === actor.sprite &&
+            if (block?.opcode === this.opcode('whenChanged') && block.fields?.SPRITE?.value === clone.sprite &&
                 block.fields?.KIND?.value === kind) {
-                void this.launch(stage, id, undefined, actor).catch(() => { });
+                void this.launch(stage, id, undefined, clone).catch(() => { });
             }
         }
     }

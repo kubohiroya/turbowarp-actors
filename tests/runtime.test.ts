@@ -1,6 +1,6 @@
 import {EventEmitter} from 'node:events';
 import {describe, expect, it, vi} from 'vitest';
-import {ACTORS_PORT, createExtension, installActors, type ActorTarget,
+import {CLONES_PORT, installClones, ACTORS_PORT, createExtension, installActors, type ActorTarget,
   type ActorVM, type Result, type ScratchApi, type Thread} from '../src/bundle-module.js';
 
 const named = (name: string) => ({
@@ -47,10 +47,13 @@ function project() {
   return {stage, owner, a, b, c, targets, clone, remove, service, api, vm, scratch, after, before, threads, startScript};
 }
 
-describe('live actors', () => {
+describe('live clones', () => {
   it('orders unnamed clones by creation, gives frozen copies and rejects replaced, foreign or orphaned clones', () => {
     const {vm, stage, owner, a, b, c, clone, targets, api, service, remove} = project();
     expect(installActors(vm)).toBe(service);
+    expect(installClones(vm)).toBe(service);
+    expect(CLONES_PORT).toBe(ACTORS_PORT);
+    expect(CLONES_PORT).toBe(Symbol.for('@kubohiroya/turbowarp-actors/actors/v1'));
     expect(api.self()).toBeNull();
     expect(service.forTarget(owner).self()).toBeNull();
     const refs = value(api.list('村人'));

@@ -1,17 +1,19 @@
-# TurboWarp Actors
+# TurboWarp Clones
 
 <img src="assets/block-icon.svg" alt="" width="48" height="48">
 
 English | [日本語](README.ja.md)
 
-Find a clone by name and send an event to that clone alone. The standalone extension `dist/turbowarp-actors.js` needs access to the VM and runs unsandboxed. The development ID is `kubohiroyaactors`. The [21 block definitions](src/block-definitions.json) and [host API](src/api.ts) are provisional.
+Find a clone by name and send an event to that clone alone. The standalone extension `dist/turbowarp-clones.js` needs access to the VM and runs unsandboxed. The development ID is `kubohiroyaactors`. The [21 block definitions](src/block-definitions.json) and [host API](src/api.ts) are provisional.
+
+Formerly TurboWarp Actors. The extension ID and opcodes are unchanged. The legacy `installActors` and current `installClones` return the same service. Name lookup still uses `actorName`. [Explicit key registration](https://github.com/kubohiroya/turbowarp-clones/issues/6) is planned.
 
 ## Example project
 
-1. Create a sprite-only variable named `actorName` on Villager. Create three clones and run **set my actor name to** with a different name in each. Use empty text to clear a name. Direct edits are visible on the next lookup.
+1. Create a sprite-only variable named `actorName` on Villager. Create three clones and run **set my clone name to** with a different name in each. Use empty text to clear a name. Direct edits are visible on the next lookup.
 2. In Named Values, create a global symbol called Arrival for event use. On Villager, connect **when I receive [Arrival] directly** to a say block that reads **direct event data**.
 3. On the stage, use **reference to [Hanako] in [Villager]** and send Arrival with “Welcome” to that reference. Only Hanako says “Welcome”. Direct delivery skips ordinary event hats and broadcasts.
-4. Inspect the x coordinate of **current reference** inside **for each clone of [Villager]**. The loop runs on the caller in creation order, includes unnamed clones and skips removed ones. New clones join the next loop. On the stage, the change hat exposes the last snapshot through **changed actor's [name]** and other properties at the next step. Clones created and removed within one step are silent.
+4. Inspect the x coordinate of **current reference** inside **for each clone of [Villager]**. The loop runs on the caller in creation order, includes unnamed clones and skips removed ones. New clones join the next loop. On the stage, the change hat exposes the last snapshot through **changed clone's [name]** and other properties at the next step. Clones created and removed within one step are silent.
 
 ## Host integration
 
@@ -20,7 +22,7 @@ This example connects a fresh VM once, using Named Values 0.6.0 and an Events bu
 ```js
 import {createExtension as values} from '@kubohiroya/turbowarp-named-values'
 import {installEvents} from '@kubohiroya/turbowarp-events'
-import {createExtension, installActors} from '@kubohiroya/turbowarp-actors'
+import {createExtension, installClones} from '@kubohiroya/turbowarp-clones'
 
 export function register(scratch) {
   const runtime = scratch.vm.runtime
@@ -28,27 +30,27 @@ export function register(scratch) {
   const events = installEvents(runtime)
   const extension = createExtension(scratch)
   scratch.extensions.register(extension)
-  const actors = installActors(runtime)
+  const clones = installClones(runtime)
 
   return {
     async notify(caller, sprite, name, symbolId) {
-      const api = actors.forTarget(caller)
+      const api = clones.forTarget(caller)
       const match = api.find(sprite, name)
       if (!match.ok) return match
       return api.sendTo(match.value, {symbolId}, 'arrived')
     },
     dispose() {
-      actors.dispose()
+      clones.dispose()
       events.dispose()
     }
   }
 }
 ```
 
-- `installActors(runtime)` returns the same service per VM. The first installation accepts `{projectOpcode}`. Pass the real target to `forTarget`. Hats use the Plus VM's `getThreadExecutionPort().startScript` and step notifications. Events attaches the receiving thread's context through `attachContext` until completion or cancellation. `sendTo` returns the number of admissions, including zero for no matching receivers.
+- `installClones(runtime)` returns the same service per VM. The first installation accepts `{projectOpcode}`. Pass the real target to `forTarget`. Hats use the Plus VM's `getThreadExecutionPort().startScript` and step notifications. Events attaches the receiving thread's context through `attachContext` until completion or cancellation. `sendTo` returns the number of admissions, including zero for no matching receivers.
 - `read(ref)` returns a frozen copy of the reference, sprite, name, coordinates, direction, size and visibility. `readVariable(ref, {ownerId, variableId})` reads a local scalar directly from the selected clone. `hasVariable` checks it without reading the value. `listVariables(ref)` returns frozen records with owner ID, variable ID and name. The list block reports a JSON array of names. The read block uses JSON text for arrays and objects. The API copies them. No variable permission or Named Values registration is needed. Use Scratch sensing for the original. Stage variables, cloud variables, lists and lexical scopes are excluded. Menus persist a unique variable ID and never fall back to names. Legacy owner IDs must still match. `findWhere({ownerId}, predicate)` passes each reference in order to Named Functions using the function name or a JSON reference with captures. Only boolean results qualify. The block returns a JSON array.
 - Named Functions 0.29.1 uses `resolve` and `call`. A missing or hidden predicate returns `NOT_FOUND`, a failed call returns `EXECUTION_FAILED` and a non-boolean result returns `NOT_BOOLEAN`. Providers with `callResult` retain their specific errors. Pass `{signal}` as the third argument to `findWhere` to cancel just that query. Stopping a calling script also cancels its active predicate.
-- References belong to one run of one VM. Stop all, a new green flag or a project change cancels pending work and `onChange` subscriptions. Reacquire the port with `forTarget` on restart. Each subscription also returns its own release function. Errors are `{ok:false, code}`, including `STALE_REF`, `NOT_FOUND`, `AMBIGUOUS` and `UNAVAILABLE`. Blocks return empty text or false. **Last actor error** retains the code until the next successful operation on that thread.
+- References belong to one run of one VM. Stop all, a new green flag or a project change cancels pending work and `onChange` subscriptions. Reacquire the port with `forTarget` on restart. Each subscription also returns its own release function. Errors are `{ok:false, code}`, including `STALE_REF`, `NOT_FOUND`, `AMBIGUOUS` and `UNAVAILABLE`. Blocks return empty text or false. **Last clone error** retains the code until the next successful operation on that thread.
 
 ## Build and test
 
