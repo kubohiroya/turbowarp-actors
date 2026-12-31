@@ -1,5 +1,6 @@
 import { extensionConfig } from './config.js';
 import { ClonesExtension } from './extension.js';
+export { supportsCloneKeys } from './api.js';
 export { ClonesExtension };
 export const bundleModuleMetadata = Object.freeze({
     formatVersion: 1,

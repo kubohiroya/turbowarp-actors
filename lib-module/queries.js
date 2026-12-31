@@ -1,5 +1,5 @@
 import { error, success } from './api.js';
-import { localScalar, original } from './registry.js';
+import { localScalar } from './registry.js';
 const functionsKey = Symbol.for('@kubohiroya/turbowarp-named-functions/function-calls/v1');
 // Named Functions 0.29.1 exposes the script through onThread. A later port
 // can instead own cancellation and report more precise failure codes.
@@ -77,20 +77,19 @@ export function listVariables(registry, ref) {
     return success(Object.freeze(variables));
 }
 export async function findWhere(vm, registry, caller, signal, sprite, predicate) {
-    const owner = vm.targets.find(t => original(t) && t.id === sprite?.ownerId);
-    if (!owner)
+    const candidates = registry.candidates(sprite);
+    if (!candidates)
         return error('NOT_FOUND');
     const functions = Reflect.get(vm, functionsKey);
     if (!functions?.callResult && !(functions?.resolve && functions.call))
         return error('UNAVAILABLE');
-    const candidates = Array.from(registry.sync()).filter(e => e.owner === owner);
     const matches = [];
     try {
         for (const { ref } of candidates) {
             if (!registry.entry(ref))
                 continue;
             const result = await callPredicate(vm, functions, predicate, ref, caller.id, signal);
-            if (signal.aborted || !vm.targets.includes(caller) || Reflect.get(vm, functionsKey) !== functions) {
+            if (signal.aborted || !registry.contains(caller) || Reflect.get(vm, functionsKey) !== functions) {
                 return error('CANCELLED');
             }
             if (!registry.entry(ref))

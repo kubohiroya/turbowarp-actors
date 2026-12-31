@@ -16,7 +16,13 @@ export type Clone = Readonly<{
     size: number;
     visible: boolean;
 }>;
-export interface Clones<VariableRef = unknown, Value = unknown, SpriteRef = unknown, FunctionRef = unknown, EventSymbol = unknown> {
+export interface CloneKeys<SpriteRef> {
+    registerKey(key: string): Result<void>;
+    unregisterKey(): Result<void>;
+    getByKey(sprite: SpriteRef, key: string): Result<Ref>;
+    hasKey(sprite: SpriteRef, key: string): Result<boolean>;
+}
+export interface Clones<VariableRef = unknown, Value = unknown, SpriteRef = unknown, FunctionRef = unknown, EventSymbol = unknown> extends Partial<CloneKeys<SpriteRef>> {
     self(): Ref | null;
     list(sprite: string): Result<readonly Ref[]>;
     find(sprite: string, name: string): Result<Ref>;
@@ -53,10 +59,16 @@ export type Listener = Parameters<ClonePort['onChange']>[0];
 export interface CloneService {
     readonly version: 1;
     forTarget(target: CloneTarget): ClonePort;
+    spriteNames?(): readonly string[];
+    resolveSprite?(name: string): Result<SpriteRef>;
     snapshotFor(thread: object): Clone | undefined;
     reset(): void;
     dispose(): void;
 }
+export type KeyedCloneService = Omit<Required<CloneService>, 'forTarget'> & {
+    forTarget(target: CloneTarget): ClonePort & CloneKeys<SpriteRef>;
+};
+export declare function supportsCloneKeys(service: CloneService): service is KeyedCloneService;
 export interface CloneTarget {
     readonly id: string;
     isStage?: boolean;
@@ -106,6 +118,8 @@ export interface CloneVM {
     removeListener?(event: string, listener: (target?: CloneTarget) => void): unknown;
 }
 export type CloneOptions = {
+    /** Set false for hosts without reliable target removal events or append-only additions. */
+    targetNotifications?: boolean;
     projectOpcode?: (opcode: string) => string;
 };
 export declare const success: <T>(value: T) => {

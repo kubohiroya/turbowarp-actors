@@ -1,6 +1,7 @@
 import { type Clone, type CloneTarget, type CloneVM, type EventRef, type Result } from './api.js';
 import type { Registry } from './registry.js';
 interface Symbols {
+    onChange?(listener: () => void): () => void;
     registerMenu?(field: {
         opcode: string;
         field: string;
@@ -26,6 +27,7 @@ interface TargetEvents {
 }
 interface Events {
     version: 1;
+    readonly registrationEpoch?: number;
     forTarget(target: CloneTarget): TargetEvents;
     capabilities(): {
         targeted: boolean;
@@ -51,14 +53,22 @@ export declare class Delivery {
         visible: boolean;
     }>>;
     private menus;
+    private provider;
+    private epoch;
+    private stopWatching;
+    private launchable;
+    private dirty;
+    private indexed;
     constructor(vm: CloneVM, opcode: (key: string) => string);
     private launch;
-    changed(kind: 'added' | 'removed', clone: Clone): void;
+    changed(registry: Registry, kind: 'added' | 'removed', clone: Clone): void;
     step(): void;
     private index;
+    invalidate(): void;
     sync(registry: Registry): void;
     send(registry: Registry, caller: CloneTarget, ref: string, event: EventRef, data: unknown): Promise<Result<number>>;
     remove(target: CloneTarget): void;
+    dispose(): void;
     reset(): void;
 }
 export {};
