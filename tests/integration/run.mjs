@@ -21,6 +21,13 @@ try {
       console.log(language, {compiled, ...result});
       assert.deepEqual(errors, []);
       assert.deepEqual(result.delivery, {ok: true, value: 1});
+      assert.equal(result.sameClone, true);
+      assert.deepEqual(result.released, {ok: true, value: false});
+      assert.equal(result.rebound, true);
+      if (result.restored !== undefined) {
+        assert.deepEqual(result.restored, {accepted: 1, payload: 'restored'});
+      }
+      assert.deepEqual(result.cleared, {ok: true, value: false});
       assert.equal(result.blocked, 'STALE_REF');
       assert.equal(result.reused, false);
       assert.equal(result.leakedPayload, '');

@@ -16,10 +16,13 @@ export class Delivery {
         this.hats = new Map();
         this.running = new Map();
         this.changes = new WeakMap();
+        this.launchable = false;
+        this.dirty = true;
+        this.indexed = new WeakMap();
     }
-    async launch(target, id, event, clone) {
+    async launch(registry, target, id, event, clone) {
         const engine = this.vm.getThreadExecutionPort?.();
-        if (!engine || !this.vm.threads || !this.vm.targets.includes(target))
+        if (!engine || !this.vm.threads || !registry.contains(target))
             throw Error('UNAVAILABLE');
         const thread = engine.startScript(id, target);
         let detach;
@@ -52,15 +55,15 @@ export class Delivery {
                 abort();
         });
     }
-    changed(kind, clone) {
-        const stage = this.vm.targets.find(target => target.isStage);
+    changed(registry, kind, clone) {
+        const stage = registry.stage;
         if (!stage?.blocks?.getScripts)
             return;
         for (const id of stage.blocks.getScripts()) {
             const block = stage.blocks.getBlock(id);
             if (block?.opcode === this.opcode('whenChanged') && block.fields?.SPRITE?.value === clone.sprite &&
                 block.fields?.KIND?.value === kind) {
-                void this.launch(stage, id, undefined, clone).catch(() => { });
+                void this.launch(registry, stage, id, undefined, clone).catch(() => { });
             }
         }
     }
@@ -73,10 +76,16 @@ export class Delivery {
                 run.finish();
         }
     }
-    index(target, service) {
+    index(registry, target, service, force = false) {
+        const port = service?.forTarget(target);
+        const currentIndex = this.indexed.get(target);
+        if (!force && currentIndex && currentIndex.port === port && currentIndex.blocks === target.blocks)
+            return;
+        this.indexed.delete(target);
+        let complete = true;
         const registrations = this.hats.get(target) ?? new Map();
         const seen = new Set();
-        if (service?.attachContext && this.vm.threads && this.vm.getThreadExecutionPort && target.blocks?.getScripts) {
+        if (port && service?.attachContext && this.vm.threads && this.vm.getThreadExecutionPort && target.blocks?.getScripts) {
             for (const id of target.blocks.getScripts()) {
                 const block = target.blocks.getBlock(id);
                 if (block?.opcode !== this.opcode('whenAddressed'))
@@ -84,16 +93,17 @@ export class Delivery {
                 const value = block.fields?.EVENT?.value;
                 if (typeof value !== 'string' || !value)
                     continue;
-                const port = service.forTarget(target);
                 const current = registrations.get(id);
                 seen.add(id);
                 if (current?.port === port && current.value === value)
                     continue;
                 current?.remove();
                 registrations.delete(id);
-                const result = port.receive(value, id, context => this.launch(target, id, { service, context }), { targeted: true });
+                const result = port.receive(value, id, context => this.launch(registry, target, id, { service, context }), { targeted: true });
                 if (result.ok)
                     registrations.set(id, { port, value, remove: result.value });
+                else
+                    complete = false;
             }
         }
         for (const [id, registration] of registrations) {
@@ -102,26 +112,50 @@ export class Delivery {
             registration.remove();
             registrations.delete(id);
         }
+        if (complete && port && this.vm.threads && this.vm.getThreadExecutionPort)
+            this.indexed.set(target, { port, blocks: target.blocks });
         if (registrations.size)
             this.hats.set(target, registrations);
         else
             this.hats.delete(target);
     }
+    invalidate() {
+        this.dirty = true;
+        this.indexed = new WeakMap();
+    }
     sync(registry) {
         const provider = symbols(this.vm);
         if (this.menus !== provider) {
+            this.invalidate();
+            this.stopWatching?.();
             this.menus = provider;
+            this.stopWatching = provider?.onChange?.(() => this.invalidate());
             provider?.registerMenu?.({ opcode: this.opcode('whenAddressed'), field: 'EVENT', use: 'event' });
             provider?.registerMenu?.({ opcode: this.opcode('menu_events'), field: 'events', use: 'event' });
         }
         const service = events(this.vm);
-        const clones = new Set(Array.from(registry.sync(), entry => entry.target));
-        for (const target of this.hats.keys())
-            if (!clones.has(target))
-                this.remove(target);
-        if (service || this.hats.size)
-            for (const target of clones)
-                this.index(target, service);
+        const entries = registry.sync();
+        const launchable = !!this.vm.threads && !!this.vm.getThreadExecutionPort;
+        if (this.provider !== service || this.dirty || launchable !== this.launchable) {
+            this.launchable = launchable;
+            this.provider = service;
+            this.dirty = false;
+            if (service || this.hats.size) {
+                for (const { target } of entries)
+                    this.index(registry, target, service, true);
+            }
+        }
+        else if (service) {
+            // A provider can discard its ports without replacing the service.
+            if (this.epoch !== service.registrationEpoch) {
+                for (const target of this.hats.keys())
+                    this.index(registry, target, service);
+            }
+            for (const target of registry.unindexed)
+                this.index(registry, target, service);
+        }
+        this.epoch = service?.registrationEpoch;
+        registry.unindexed.clear();
     }
     async send(registry, caller, ref, event, data) {
         const entry = registry.entry(ref);
@@ -131,7 +165,7 @@ export class Delivery {
             const service = events(this.vm);
             if (!service)
                 return error('UNAVAILABLE');
-            this.index(entry.target, service);
+            this.index(registry, entry.target, service);
             const result = await service.forTarget(caller).deliverTo(entry.target, event, data);
             if (!registry.entry(ref))
                 return error('STALE_REF');
@@ -142,6 +176,7 @@ export class Delivery {
         }
     }
     remove(target) {
+        this.indexed.delete(target);
         const registrations = this.hats.get(target);
         this.hats.delete(target);
         if (registrations)
@@ -151,7 +186,14 @@ export class Delivery {
             if (run.target === target)
                 run.finish(true);
     }
+    dispose() {
+        this.stopWatching?.();
+        this.stopWatching = undefined;
+        this.menus = undefined;
+    }
     reset() {
+        this.invalidate();
+        this.provider = undefined;
         for (const target of this.hats.keys())
             this.remove(target);
         for (const run of this.running.values())

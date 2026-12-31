@@ -82,7 +82,7 @@ export declare class ClonesExtension implements TurboWarpExtension {
             };
         };
     };
-    spriteItems(): string[] | {
+    spriteItems(): readonly string[] | {
         text: string;
         value: string;
     }[];

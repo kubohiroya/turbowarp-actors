@@ -6,7 +6,7 @@ English | [日本語](README.ja.md)
 
 Find a clone by name and send an event to that clone alone. The standalone extension `dist/turbowarp-clones.js` needs access to the VM and runs unsandboxed. The development ID is `kubohiroyaactors`. The [21 block definitions](src/block-definitions.json) and [host API](src/api.ts) are provisional.
 
-Formerly TurboWarp Actors. The extension ID and opcodes are unchanged. The legacy `installActors` and current `installClones` return the same service. Name lookup still uses `actorName`. [Explicit key registration](https://github.com/kubohiroya/turbowarp-clones/issues/6) is planned.
+Formerly TurboWarp Actors. The extension ID and opcodes are unchanged. The legacy `installActors` and current `installClones` return the same service. The name blocks still use `actorName`. The host can also [register an explicit key](https://github.com/kubohiroya/turbowarp-clones/issues/6) independently of variables. Key blocks are [planned separately](https://github.com/kubohiroya/turbowarp-clones/issues/7).
 
 ## Example project
 
@@ -52,6 +52,31 @@ export function register(scratch) {
 - Named Functions 0.29.1 uses `resolve` and `call`. A missing or hidden predicate returns `NOT_FOUND`, a failed call returns `EXECUTION_FAILED` and a non-boolean result returns `NOT_BOOLEAN`. Providers with `callResult` retain their specific errors. Pass `{signal}` as the third argument to `findWhere` to cancel just that query. Stopping a calling script also cancels its active predicate.
 - References belong to one run of one VM. Stop all, a new green flag or a project change cancels pending work and `onChange` subscriptions. Reacquire the port with `forTarget` on restart. Each subscription also returns its own release function. Errors are `{ok:false, code}`, including `STALE_REF`, `NOT_FOUND`, `AMBIGUOUS` and `UNAVAILABLE`. Blocks return empty text or false. **Last clone error** retains the code until the next successful operation on that thread.
 
+## Explicit clone keys
+
+After the VM adds the clone, register its key from that clone's port. Resolve the sprite once per run and use the existing reference-based API to read state or send an event.
+
+```js
+import {installClones, supportsCloneKeys} from '@kubohiroya/turbowarp-clones'
+
+const service = installClones(runtime)
+if (!supportsCloneKeys(service)) throw Error('UNAVAILABLE')
+const source = service.forTarget(clone)
+const destination = service.resolveSprite('Villager')
+const added = source.registerKey('seat-1')
+const sender = service.forTarget(stage)
+if (added.ok && destination.ok) {
+  const ref = sender.getByKey(destination.value, 'seat-1')
+  if (ref.ok) await sender.sendTo(ref.value, {symbolId}, 'arrived')
+}
+```
+
+Keys are trimmed, case sensitive and unique within one sprite. An empty key gives `INVALID_KEY`. Only a clone can register or release its own key. Registering the same key twice is safe. Choosing a free key replaces the old one. A collision returns `DUPLICATE_KEY` and preserves both mappings. `unregisterKey()` can be repeated. `hasKey({ownerId}, key)` reports false for a missing key, while `getByKey` returns `NOT_FOUND`. Neither changing the key nor editing a variable changes the reference. Clones do not inherit keys. Removal, stop all, a new run, reload and disposal invalidate the relevant mappings. Keys and references are never serialized.
+
+The first installation requires target events with an unsubscribe method, append-only additions to `runtime.targets`, and a `targetWasRemoved` notification for each deletion. `PROJECT_CHANGED` refreshes sprite names and invalidates hat indexes. Hosts without these guarantees should install with `{targetNotifications: false}` before registration. In that mode or without event support, key operations report `UNAVAILABLE`; legacy operations can reconcile the target list. Use `supportsCloneKeys(service)` to detect the new API before calling it. An older service already installed in the VM keeps its identity and returns false from this check. Missing support must not trigger a name search or broadcast.
+
+After initial indexing, key lookup uses maps and constant-time identity checks. The VM fires creation events before copying variables, so Clones indexes targets when they appear in the runtime array. Reordering or a changed slot may require rebuilding membership information. Menu edits and provider changes can invalidate receiver registrations. The existing name and predicate searches still examine the sprite's clones.
+
 ## Build and test
 
 Use Node.js 26 and pnpm 11.28.8. The build produces the standalone extension, manifest and typed ESM entry.
@@ -62,7 +87,7 @@ pnpm build
 pnpm check
 ```
 
-With built sibling checkouts of `turbowarp-events` and `turbowarp-named-values`, plus the latter's test dependencies and Playwright Chromium, run `node tests/integration/run.mjs`. The headless VM exercises English and Japanese with the compiler enabled and disabled. It checks three clones, iteration, addition hats, directed delivery, replacing a clone at queue capacity and stop all. Packaged HTML and existing projects remain for [compatibility testing](https://github.com/kubohiroya/turbowarp-plus-packages/issues/447).
+With built sibling checkouts of `turbowarp-events` and `turbowarp-named-values`, plus the latter's test dependencies and Playwright Chromium, run `node tests/integration/run.mjs`. The headless VM exercises English and Japanese with the compiler enabled and disabled. It checks three clones, iteration, addition hats, key registration, directed delivery, invalidation of a waiting send when another clone takes the deleted clone’s key at queue capacity, and stop all. Packaged HTML and existing projects remain for [compatibility testing](https://github.com/kubohiroya/turbowarp-plus-packages/issues/447).
 
 To roll back, call `dispose()`, remove the host wiring and restore the previous pin. Keep variables and saved blocks intact and retain a compatible build for projects that use them.
 

@@ -6,7 +6,7 @@
 
 「村人」のクローンを名前で探し、その個体だけにイベントを送れます。Plus Editor の一覧を開く必要はありません。単体版 `dist/turbowarp-clones.js` は VM の参照が必要なので、サンドボックス外で読み込んでください。開発用 ID は `kubohiroyaactors` です。[21 ブロックの定義](src/block-definitions.json) と [公開 API](src/api.ts) は暫定です。
 
-旧名は TurboWarp Actors です。既存作品の拡張 ID と opcode を維持し、旧 API の `installActors` と新しい `installClones` は同じサービスを返します。現在の名前検索は `actorName` 変数を使います。[キー登録による検索](https://github.com/kubohiroya/turbowarp-clones/issues/6) は設計段階です。
+旧名は TurboWarp Actors です。既存作品の拡張 ID と opcode を維持し、旧 API の `installActors` と新しい `installClones` は同じサービスを返します。従来の名前ブロックは `actorName` 変数を使います。ホストからは変数に依存せず[キーを登録して検索](https://github.com/kubohiroya/turbowarp-clones/issues/6)できます。キーを使うブロックは [#7](https://github.com/kubohiroya/turbowarp-clones/issues/7) で追加予定です。
 
 ## 作品例
 
@@ -52,6 +52,31 @@ export function register(scratch) {
 - Named Functions 0.29.1 では `resolve` と `call` を使います。呼出元から見えない関数や未定義の関数は `NOT_FOUND`、呼び出し失敗は `EXECUTION_FAILED`、真偽以外の結果は `NOT_BOOLEAN` です。`callResult` がある版はその結果コードを保持します。`findWhere({ownerId}, predicate, {signal})` で個別に中断できます。ブロック実行では呼出元スクリプトの停止時にも、処理中の条件判定を中断します。
 - 参照は同一 VM の1回の実行内でのみ有効です。停止、次の緑の旗、作品切替で待機と `onChange` 購読も破棄します。再実行時に `forTarget` で取得し直してください。購読ごとの解除関数もあります。API の失敗は `{ok:false, code}` で、例に `STALE_REF`、`NOT_FOUND`、`AMBIGUOUS`、`UNAVAILABLE` があります。ブロックは空文字または偽を返し、エラーは同じスレッドの次の成功まで「直前のクローン操作のエラー」で読めます。
 
+## クローンのキーを登録して使う
+
+VM に追加された後でクローン自身がキーを登録します。実行ごとに原本を特定すると、取得した参照で既存の状態取得や個別送信の API を使えます。
+
+```js
+import {installClones, supportsCloneKeys} from '@kubohiroya/turbowarp-clones'
+
+const service = installClones(runtime)
+if (!supportsCloneKeys(service)) throw Error('UNAVAILABLE')
+const source = service.forTarget(clone)
+const destination = service.resolveSprite('村人')
+const added = source.registerKey('seat-1')
+const sender = service.forTarget(stage)
+if (added.ok && destination.ok) {
+  const ref = sender.getByKey(destination.value, 'seat-1')
+  if (ref.ok) await sender.sendTo(ref.value, {symbolId}, 'arrived')
+}
+```
+
+キーはスプライトごとに一意です。前後の空白を除き、英字の大小は区別します。空は `INVALID_KEY` です。登録と解除はクローン自身に限ります。同じキーを再登録しても影響はなく、空いている別のキーを登録すれば置き換わります。衝突時は `DUPLICATE_KEY` となり、双方の登録を維持します。`unregisterKey()` は繰り返し呼べます。未登録のキーに対して `hasKey({ownerId}, key)` は偽、`getByKey` は `NOT_FOUND` を返します。キーや変数の変更で個体参照は変わりません。キーは複製されず、削除・全停止・再実行・再読込・破棄で該当する登録が失効します。キーと参照の対応表は作品に保存されません。
+
+ホストには購読と解除が可能なイベント通知、`runtime.targets` の末尾への追加、削除ごとの `targetWasRemoved` が必要です。`PROJECT_CHANGED` でスプライト名を更新し、受信ハットの索引を無効化します。この条件を満たさないホストでは拡張登録前の初回接続で `{targetNotifications: false}` を指定します。この指定時やイベント未対応時はキー操作が `UNAVAILABLE` を返し、既存操作は対象一覧を再照合します。呼び出し前に `supportsCloneKeys(service)` で新しい API の有無を確認します。古いサービスが先に登録された場合は登録を維持し、この判定は偽になります。未対応なら名前検索や一斉送信に切り替えずに停止してください。
+
+初回構築後は Map と実体の照合でキーを検索します。VM の生成通知は変数の複製よりも早いので、対象が実行時の配列に追加されてから登録します。並べ替えや配列位置の不一致では対象を再照合することがあります。編集や提供者の変更時は受信先の登録を更新します。従来の名前・条件関数による検索は対象スプライトのクローンを列挙します。
+
 ## ビルドと検証
 
 Node.js 26 と pnpm 11.28.8 を使います。単体版、マニフェスト、型付き ESM を生成します。
@@ -62,7 +87,7 @@ pnpm build
 pnpm check
 ```
 
-隣にビルド済みの `turbowarp-events` と `turbowarp-named-values` があり、後者のテスト用依存と Playwright Chromium が利用可能なら、`node tests/integration/run.mjs` でヘッドレスの実 VM を検証できます。日英、コンパイラー有効・無効で3体の反復、増加ハット、個別受信、満杯時の削除・同名再作成、全停止を確認します。配布 HTML と既存作品の回帰確認は [互換性試験](https://github.com/kubohiroya/turbowarp-plus-packages/issues/447) に残ります。
+隣にビルド済みの `turbowarp-events` と `turbowarp-named-values` があり、後者のテスト用依存と Playwright Chromium が利用可能なら、`node tests/integration/run.mjs` でヘッドレスの実 VM を検証できます。日英、コンパイラー有効・無効で3体の反復、増加ハット、キー登録と個別受信、満杯待ち中の削除と同じキーでの再作成、旧参照と待機中の送信の失効、全停止を確認します。配布 HTML と既存作品の回帰確認は [互換性試験](https://github.com/kubohiroya/turbowarp-plus-packages/issues/447) に残ります。
 
 切り戻すときはサービスを `dispose()` してホストの結線を外し、固定版を戻します。保存済み作品の変数やブロックを削除せず、使用中の作品には対応版を残してください。
 

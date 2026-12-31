@@ -12,8 +12,8 @@ export function installClones(vm, options = {}) {
     if (existing)
         throw Error('Incompatible Clones service');
     const delivery = new Delivery(vm, options.projectOpcode ?? (local => extensionConfig.id + '_' + local));
-    let registry = new Registry(vm);
-    let previous = new Map();
+    const incremental = !!(vm.on && (vm.off || vm.removeListener)) && options.targetNotifications !== false;
+    let registry = new Registry(vm, incremental, remove);
     let pending = [];
     const ports = new Map();
     const listeners = new Set();
@@ -24,7 +24,7 @@ export function installClones(vm, options = {}) {
             return existing;
         const lifetime = new AbortController();
         const subscriptions = new Set();
-        const live = () => !disposed && ports.get(target) === port && vm.targets.includes(target);
+        const live = () => !disposed && ports.get(target) === port && registry.contains(target);
         // Return promptly even when a third-party provider ignores cancellation.
         async function run(operation, signal) {
             if (!live())
@@ -46,6 +46,10 @@ export function installClones(vm, options = {}) {
         }
         const port = {
             self: () => live() ? registry.self(target) : null,
+            registerKey: key => live() ? registry.registerKey(target, key) : error('NO_TARGET'),
+            unregisterKey: () => live() ? registry.unregisterKey(target) : error('NO_TARGET'),
+            getByKey: (sprite, key) => live() ? registry.getByKey(sprite, key) : error('NO_TARGET'),
+            hasKey: (sprite, key) => live() ? registry.hasKey(sprite, key) : error('NO_TARGET'),
             list: sprite => live() ? registry.list(sprite) : error('NO_TARGET'),
             find: (sprite, name) => live() ? registry.find(sprite, name) : error('NO_TARGET'),
             nameSelf: name => live() ? registry.nameSelf(target, name) : error('NO_TARGET'),
@@ -82,26 +86,13 @@ export function installClones(vm, options = {}) {
                 lifetime.abort();
             }
         };
-        if (!disposed && vm.targets.includes(target))
+        if (!disposed && registry.contains(target))
             ports.set(target, port);
         return Object.freeze(port);
     }
     function after() {
         delivery.step();
-        for (const [target, port] of ports)
-            if (!vm.targets.includes(target))
-                port.dispose();
-        const next = new Map();
-        for (const entry of registry.sync()) {
-            const snapshot = registry.snapshot(entry);
-            next.set(entry.ref, snapshot);
-            if (!previous.has(entry.ref))
-                pending.push(['added', snapshot]);
-        }
-        for (const [ref, clone] of previous)
-            if (!next.has(ref))
-                pending.push(['removed', clone]);
-        previous = next;
+        registry.collectChanges(pending);
     }
     function before() {
         delivery.sync(registry);
@@ -111,7 +102,7 @@ export function installClones(vm, options = {}) {
         for (const [kind, clone] of batch) {
             if (generation !== registry || disposed)
                 break;
-            delivery.changed(kind, clone);
+            delivery.changed(registry, kind, clone);
             for (const listener of [...listeners]) {
                 if (!listeners.has(listener))
                     continue;
@@ -123,26 +114,29 @@ export function installClones(vm, options = {}) {
         }
     }
     function remove(target) {
-        if (!target)
-            return;
-        registry.remove(target);
         delivery.remove(target);
         ports.get(target)?.dispose();
     }
     function reset() {
         pending = [];
-        previous.clear();
+        registry.clear();
         for (const port of [...ports.values()])
             port.dispose();
         delivery.reset();
-        registry = new Registry(vm);
+        registry = new Registry(vm, incremental, remove);
     }
     const bindings = [
-        ['BEFORE_EXECUTE', before], ['AFTER_EXECUTE', after], ['targetWasRemoved', remove],
+        ['BEFORE_EXECUTE', before], ['AFTER_EXECUTE', after],
+        ['targetWasRemoved', (target) => { if (target)
+                registry.remove(target); }],
+        ['PROJECT_CHANGED', () => { registry.refreshNames(); delivery.invalidate(); }],
         ['PROJECT_STOP_ALL', reset], ['PROJECT_LOADED', reset], ['PROJECT_START', reset]
     ];
     const service = {
-        version: 1, forTarget, reset, snapshotFor: thread => delivery.changes.get(thread),
+        version: 1, forTarget, reset,
+        spriteNames: () => disposed ? [] : registry.spriteNames(),
+        resolveSprite: name => disposed ? error('UNAVAILABLE') : registry.resolveSprite(name),
+        snapshotFor: thread => delivery.changes.get(thread),
         dispose() {
             if (disposed)
                 return;
@@ -151,6 +145,7 @@ export function installClones(vm, options = {}) {
             for (const [event, listener] of bindings)
                 off?.call(vm, event, listener);
             reset();
+            delivery.dispose();
             if (Reflect.get(vm, CLONES_PORT) === service)
                 Reflect.deleteProperty(vm, CLONES_PORT);
         }

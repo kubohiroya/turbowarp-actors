@@ -1,5 +1,5 @@
-import {error, success, type Clone, type CloneOptions, type ClonePort, type CloneService,
-  type CloneTarget, type CloneVM, type Listener, type Ref, type Result} from './api.js';
+import {error, success, type CloneOptions, type CloneService,
+  type CloneTarget, type CloneVM, type Listener, type Result, type KeyedCloneService} from './api.js';
 import {Registry} from './registry.js';
 import {findWhere, hasVariable, listVariables, readVariable} from './queries.js';
 import {Delivery} from './delivery.js';
@@ -13,19 +13,20 @@ export function installClones(vm: CloneVM, options: CloneOptions = {}): CloneSer
   if (existing?.version === 1) return existing;
   if (existing) throw Error('Incompatible Clones service');
   const delivery = new Delivery(vm, options.projectOpcode ?? (local => extensionConfig.id + '_' + local));
-  let registry = new Registry(vm);
-  let previous = new Map<Ref, Clone>();
+  const incremental = !!(vm.on && (vm.off || vm.removeListener)) && options.targetNotifications !== false;
+  let registry = new Registry(vm, incremental, remove);
   let pending: Parameters<Listener>[] = [];
-  const ports = new Map<CloneTarget, ClonePort>();
+  type Port = ReturnType<KeyedCloneService['forTarget']>;
+  const ports = new Map<CloneTarget, Port>();
   const listeners = new Set<Listener>();
   let disposed = false;
 
-  function forTarget(target: CloneTarget): ClonePort {
+  function forTarget(target: CloneTarget): Port {
     const existing = ports.get(target);
     if (existing) return existing;
     const lifetime = new AbortController();
     const subscriptions = new Set<Listener>();
-    const live = () => !disposed && ports.get(target) === port && vm.targets.includes(target);
+    const live = () => !disposed && ports.get(target) === port && registry.contains(target);
     // Return promptly even when a third-party provider ignores cancellation.
     async function run<T>(operation: (signal: AbortSignal) => Promise<Result<T>>,
       signal?: AbortSignal): Promise<Result<T>> {
@@ -44,8 +45,12 @@ export function installClones(vm: CloneVM, options: CloneOptions = {}): CloneSer
       }
     }
 
-    const port: ClonePort = {
+    const port: Port = {
       self: () => live() ? registry.self(target) : null,
+      registerKey: key => live() ? registry.registerKey(target, key) : error('NO_TARGET'),
+      unregisterKey: () => live() ? registry.unregisterKey(target) : error('NO_TARGET'),
+      getByKey: (sprite, key) => live() ? registry.getByKey(sprite, key) : error('NO_TARGET'),
+      hasKey: (sprite, key) => live() ? registry.hasKey(sprite, key) : error('NO_TARGET'),
       list: sprite => live() ? registry.list(sprite) : error('NO_TARGET'),
       find: (sprite, name) => live() ? registry.find(sprite, name) : error('NO_TARGET'),
       nameSelf: name => live() ? registry.nameSelf(target, name) : error('NO_TARGET'),
@@ -79,21 +84,13 @@ export function installClones(vm: CloneVM, options: CloneOptions = {}): CloneSer
         lifetime.abort();
       }
     };
-    if (!disposed && vm.targets.includes(target)) ports.set(target, port);
+    if (!disposed && registry.contains(target)) ports.set(target, port);
     return Object.freeze(port);
   }
 
   function after() {
     delivery.step();
-    for (const [target, port] of ports) if (!vm.targets.includes(target)) port.dispose();
-    const next = new Map<Ref, Clone>();
-    for (const entry of registry.sync()) {
-      const snapshot = registry.snapshot(entry);
-      next.set(entry.ref, snapshot);
-      if (!previous.has(entry.ref)) pending.push(['added', snapshot]);
-    }
-    for (const [ref, clone] of previous) if (!next.has(ref)) pending.push(['removed', clone]);
-    previous = next;
+    registry.collectChanges(pending);
   }
 
   function before() {
@@ -103,7 +100,7 @@ export function installClones(vm: CloneVM, options: CloneOptions = {}): CloneSer
     pending = [];
     for (const [kind, clone] of batch) {
       if (generation !== registry || disposed) break;
-      delivery.changed(kind, clone);
+      delivery.changed(registry, kind, clone);
       for (const listener of [...listeners]) {
         if (!listeners.has(listener)) continue;
         try { listener(kind, clone); } catch { /* Isolate observers. */ }
@@ -111,34 +108,38 @@ export function installClones(vm: CloneVM, options: CloneOptions = {}): CloneSer
     }
   }
 
-  function remove(target?: CloneTarget) {
-    if (!target) return;
-    registry.remove(target);
+  function remove(target: CloneTarget) {
     delivery.remove(target);
     ports.get(target)?.dispose();
   }
 
   function reset() {
     pending = [];
-    previous.clear();
+    registry.clear();
     for (const port of [...ports.values()]) port.dispose();
     delivery.reset();
-    registry = new Registry(vm);
+    registry = new Registry(vm, incremental, remove);
   }
 
   const bindings = [
-    ['BEFORE_EXECUTE', before], ['AFTER_EXECUTE', after], ['targetWasRemoved', remove],
+    ['BEFORE_EXECUTE', before], ['AFTER_EXECUTE', after],
+    ['targetWasRemoved', (target?: CloneTarget) => { if (target) registry.remove(target); }],
+    ['PROJECT_CHANGED', () => { registry.refreshNames(); delivery.invalidate(); }],
     ['PROJECT_STOP_ALL', reset], ['PROJECT_LOADED', reset], ['PROJECT_START', reset]
   ] as const;
 
-  const service: CloneService = {
-    version: 1, forTarget, reset, snapshotFor: thread => delivery.changes.get(thread),
+  const service: KeyedCloneService = {
+    version: 1, forTarget, reset,
+    spriteNames: () => disposed ? [] : registry.spriteNames(),
+    resolveSprite: name => disposed ? error('UNAVAILABLE') : registry.resolveSprite(name),
+    snapshotFor: thread => delivery.changes.get(thread),
     dispose() {
       if (disposed) return;
       disposed = true;
       const off = vm.off ?? vm.removeListener;
       for (const [event, listener] of bindings) off?.call(vm, event, listener);
       reset();
+      delivery.dispose();
       if (Reflect.get(vm, CLONES_PORT) === service) Reflect.deleteProperty(vm, CLONES_PORT);
     }
   };

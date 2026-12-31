@@ -345,10 +345,13 @@ var Delivery = class {
 		this.hats = /* @__PURE__ */ new Map();
 		this.running = /* @__PURE__ */ new Map();
 		this.changes = /* @__PURE__ */ new WeakMap();
+		this.launchable = false;
+		this.dirty = true;
+		this.indexed = /* @__PURE__ */ new WeakMap();
 	}
-	async launch(target, id, event, clone) {
+	async launch(registry, target, id, event, clone) {
 		const engine = this.vm.getThreadExecutionPort?.();
-		if (!engine || !this.vm.threads || !this.vm.targets.includes(target)) throw Error("UNAVAILABLE");
+		if (!engine || !this.vm.threads || !registry.contains(target)) throw Error("UNAVAILABLE");
 		const thread = engine.startScript(id, target);
 		let detach;
 		try {
@@ -377,12 +380,12 @@ var Delivery = class {
 			if (signal?.aborted) abort();
 		});
 	}
-	changed(kind, clone) {
-		const stage = this.vm.targets.find((target) => target.isStage);
+	changed(registry, kind, clone) {
+		const stage = registry.stage;
 		if (!stage?.blocks?.getScripts) return;
 		for (const id of stage.blocks.getScripts()) {
 			const block = stage.blocks.getBlock(id);
-			if (block?.opcode === this.opcode("whenChanged") && block.fields?.SPRITE?.value === clone.sprite && block.fields?.KIND?.value === kind) this.launch(stage, id, void 0, clone).catch(() => {});
+			if (block?.opcode === this.opcode("whenChanged") && block.fields?.SPRITE?.value === clone.sprite && block.fields?.KIND?.value === kind) this.launch(registry, stage, id, void 0, clone).catch(() => {});
 		}
 	}
 	step() {
@@ -390,21 +393,25 @@ var Delivery = class {
 		const active = new Set(this.vm.threads);
 		for (const [thread, run] of this.running) if (thread.isKilled || !active.has(thread)) run.finish();
 	}
-	index(target, service) {
+	index(registry, target, service, force = false) {
+		const port = service?.forTarget(target);
+		const currentIndex = this.indexed.get(target);
+		if (!force && currentIndex && currentIndex.port === port && currentIndex.blocks === target.blocks) return;
+		this.indexed.delete(target);
+		let complete = true;
 		const registrations = this.hats.get(target) ?? /* @__PURE__ */ new Map();
 		const seen = /* @__PURE__ */ new Set();
-		if (service?.attachContext && this.vm.threads && this.vm.getThreadExecutionPort && target.blocks?.getScripts) for (const id of target.blocks.getScripts()) {
+		if (port && service?.attachContext && this.vm.threads && this.vm.getThreadExecutionPort && target.blocks?.getScripts) for (const id of target.blocks.getScripts()) {
 			const block = target.blocks.getBlock(id);
 			if (block?.opcode !== this.opcode("whenAddressed")) continue;
 			const value = block.fields?.EVENT?.value;
 			if (typeof value !== "string" || !value) continue;
-			const port = service.forTarget(target);
 			const current = registrations.get(id);
 			seen.add(id);
 			if (current?.port === port && current.value === value) continue;
 			current?.remove();
 			registrations.delete(id);
-			const result = port.receive(value, id, (context) => this.launch(target, id, {
+			const result = port.receive(value, id, (context) => this.launch(registry, target, id, {
 				service,
 				context
 			}), { targeted: true });
@@ -413,19 +420,31 @@ var Delivery = class {
 				value,
 				remove: result.value
 			});
+			else complete = false;
 		}
 		for (const [id, registration] of registrations) {
 			if (seen.has(id)) continue;
 			registration.remove();
 			registrations.delete(id);
 		}
+		if (complete && port && this.vm.threads && this.vm.getThreadExecutionPort) this.indexed.set(target, {
+			port,
+			blocks: target.blocks
+		});
 		if (registrations.size) this.hats.set(target, registrations);
 		else this.hats.delete(target);
+	}
+	invalidate() {
+		this.dirty = true;
+		this.indexed = /* @__PURE__ */ new WeakMap();
 	}
 	sync(registry) {
 		const provider = symbols(this.vm);
 		if (this.menus !== provider) {
+			this.invalidate();
+			this.stopWatching?.();
 			this.menus = provider;
+			this.stopWatching = provider?.onChange?.(() => this.invalidate());
 			provider?.registerMenu?.({
 				opcode: this.opcode("whenAddressed"),
 				field: "EVENT",
@@ -438,9 +457,19 @@ var Delivery = class {
 			});
 		}
 		const service = events(this.vm);
-		const clones = new Set(Array.from(registry.sync(), (entry) => entry.target));
-		for (const target of this.hats.keys()) if (!clones.has(target)) this.remove(target);
-		if (service || this.hats.size) for (const target of clones) this.index(target, service);
+		const entries = registry.sync();
+		const launchable = !!this.vm.threads && !!this.vm.getThreadExecutionPort;
+		if (this.provider !== service || this.dirty || launchable !== this.launchable) {
+			this.launchable = launchable;
+			this.provider = service;
+			this.dirty = false;
+			if (service || this.hats.size) for (const { target } of entries) this.index(registry, target, service, true);
+		} else if (service) {
+			if (this.epoch !== service.registrationEpoch) for (const target of this.hats.keys()) this.index(registry, target, service);
+			for (const target of registry.unindexed) this.index(registry, target, service);
+		}
+		this.epoch = service?.registrationEpoch;
+		registry.unindexed.clear();
 	}
 	async send(registry, caller, ref, event, data) {
 		const entry = registry.entry(ref);
@@ -448,7 +477,7 @@ var Delivery = class {
 		try {
 			const service = events(this.vm);
 			if (!service) return error("UNAVAILABLE");
-			this.index(entry.target, service);
+			this.index(registry, entry.target, service);
 			const result = await service.forTarget(caller).deliverTo(entry.target, event, data);
 			if (!registry.entry(ref)) return error("STALE_REF");
 			return result.ok ? success(result.value.accepted) : result;
@@ -457,12 +486,20 @@ var Delivery = class {
 		}
 	}
 	remove(target) {
+		this.indexed.delete(target);
 		const registrations = this.hats.get(target);
 		this.hats.delete(target);
 		if (registrations) for (const entry of registrations.values()) entry.remove();
 		for (const run of this.running.values()) if (run.target === target) run.finish(true);
 	}
+	dispose() {
+		this.stopWatching?.();
+		this.stopWatching = void 0;
+		this.menus = void 0;
+	}
 	reset() {
+		this.invalidate();
+		this.provider = void 0;
 		for (const target of this.hats.keys()) this.remove(target);
 		for (const run of this.running.values()) run.finish(true);
 	}
@@ -474,51 +511,207 @@ var localScalar = (variable) => variable.type === "" && !variable.isCloud;
 var nameVariable = (target) => Object.values(target.variables ?? {}).find((variable) => localScalar(variable) && variable.name === "actorName");
 var actorName = (target) => String(nameVariable(target)?.value ?? "").trim();
 var Registry = class {
-	constructor(vm) {
+	constructor(vm, incremental, onRemove) {
 		this.vm = vm;
-		this.refs = /* @__PURE__ */ new WeakMap();
+		this.incremental = incremental;
+		this.onRemove = onRemove;
+		this.live = /* @__PURE__ */ new Set();
+		this.slots = /* @__PURE__ */ new WeakMap();
+		this.removalPending = false;
+		this.removed = /* @__PURE__ */ new WeakSet();
 		this.entries = /* @__PURE__ */ new Map();
+		this.byTarget = /* @__PURE__ */ new WeakMap();
+		this.bySprite = /* @__PURE__ */ new Map();
+		this.owners = /* @__PURE__ */ new Map();
+		this.names = /* @__PURE__ */ new Map();
+		this.added = /* @__PURE__ */ new Set();
+		this.deleted = [];
+		this.unindexed = /* @__PURE__ */ new Set();
+		this.closed = false;
 		this.sequence = 0;
 		this.namespace = Array.from(crypto.getRandomValues(/* @__PURE__ */ new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join("");
 	}
-	remove(target) {
-		for (const entry of this.entries.values()) if (entry.target === target || entry.owner === target) this.drop(entry);
+	clear() {
+		this.closed = true;
+		this.live.clear();
+		this.entries.clear();
+		this.owners.clear();
+		this.names.clear();
+		this.bySprite.clear();
+		this.added.clear();
+		this.unindexed.clear();
+		this.deleted.length = 0;
+		this.stage = void 0;
 	}
-	drop(entry) {
-		this.entries.delete(entry.ref);
-		this.refs.delete(entry.target);
+	indexName(group) {
+		group.name = spriteName(group.owner);
+		const matches = this.names.get(group.name) ?? /* @__PURE__ */ new Set();
+		matches.add(group);
+		this.names.set(group.name, matches);
 	}
-	sync() {
-		const live = new Set(this.vm.targets);
-		const owners = new Map(this.vm.targets.filter(original).map((target) => [target.sprite, target]));
-		for (const entry of this.entries.values()) if (!live.has(entry.target) || entry.target.isOriginal !== false || entry.target.isStage || owners.get(entry.target.sprite) !== entry.owner) this.drop(entry);
-		for (const target of live) {
-			if (target.isStage || target.isOriginal !== false || this.refs.has(target)) continue;
-			const owner = owners.get(target.sprite);
-			if (!owner) continue;
+	refreshNames() {
+		this.names.clear();
+		for (const group of this.owners.values()) this.indexName(group);
+	}
+	add(target) {
+		if (this.live.has(target) || this.removed.has(target)) return;
+		this.live.add(target);
+		if (target.isStage) this.stage = target;
+		else if (original(target)) {
+			const group = {
+				owner: target,
+				entries: /* @__PURE__ */ new Set(),
+				keys: /* @__PURE__ */ new Map(),
+				name: ""
+			};
+			this.bySprite.set(target.sprite, group);
+			this.owners.set(target.id, group);
+			this.indexName(group);
+		} else if (target.isOriginal === false) {
+			const group = this.bySprite.get(target.sprite);
+			if (!group) return;
 			const ref = this.namespace + "-" + ++this.sequence;
-			this.refs.set(target, ref);
-			this.entries.set(ref, {
-				ref,
+			const entry = {
 				target,
-				owner
-			});
+				owner: group.owner,
+				ref
+			};
+			this.entries.set(ref, entry);
+			this.byTarget.set(target, entry);
+			group.entries.add(entry);
+			this.added.add(entry);
+			this.unindexed.add(target);
+		}
+	}
+	remove(target) {
+		this.removed.add(target);
+		this.removalPending = true;
+		if (!this.live.delete(target)) return;
+		this.slots.delete(target);
+		if (target === this.stage) this.stage = void 0;
+		const group = this.bySprite.get(target.sprite);
+		if (group?.owner === target) {
+			for (const entry of group.entries) this.drop(entry, group);
+			this.bySprite.delete(target.sprite);
+			this.owners.delete(target.id);
+			const named = this.names.get(group.name);
+			named?.delete(group);
+			if (!named?.size) this.names.delete(group.name);
+		}
+		const entry = this.byTarget.get(target);
+		if (entry && group) this.drop(entry, group);
+		else this.onRemove(target);
+	}
+	drop(entry, group) {
+		if (!this.added.delete(entry)) this.deleted.push(this.snapshot(entry));
+		this.unindexed.delete(entry.target);
+		group.entries.delete(entry);
+		if (entry.key !== void 0) group.keys.delete(entry.key);
+		this.entries.delete(entry.ref);
+		this.byTarget.delete(entry.target);
+		this.onRemove(entry.target);
+	}
+	sync(reordered = false) {
+		if (this.closed) return this.entries.values();
+		const targets = this.vm.targets;
+		let start = this.live.size;
+		if (reordered || !this.incremental || targets.length < start || this.indexedTargets !== targets && start && (!this.removalPending || targets.length !== start)) {
+			const current = new Set(targets);
+			for (const target of this.live) if (!current.has(target)) {
+				this.incremental = false;
+				this.remove(target);
+			}
+			start = 0;
+		}
+		this.indexedTargets = targets;
+		this.removalPending = false;
+		if (start < targets.length) {
+			const clones = [];
+			for (let i = start; i < targets.length; i++) {
+				const target = targets[i];
+				this.slots.set(target, i);
+				if (target.isOriginal === false && !target.isStage) clones.push(target);
+				else this.add(target);
+			}
+			for (const target of clones) this.add(target);
 		}
 		return this.entries.values();
 	}
+	collectChanges(pending) {
+		this.sync();
+		for (const entry of this.added) pending.push(["added", this.snapshot(entry)]);
+		this.added.clear();
+		for (const clone of this.deleted) pending.push(["removed", clone]);
+		this.deleted.length = 0;
+	}
+	contains(target) {
+		this.sync();
+		const slot = this.slots.get(target);
+		if (slot !== void 0 && this.vm.targets[slot] !== target) this.sync(true);
+		return this.live.has(target);
+	}
 	entry(ref) {
+		this.sync();
 		const entry = this.entries.get(ref);
-		if (!entry) return;
-		const { owner, target } = entry;
-		if (!this.vm.targets.includes(target) || !this.vm.targets.includes(owner) || target.isOriginal !== false || target.isStage || target.sprite !== owner.sprite || !original(owner)) {
-			this.drop(entry);
-			return;
-		}
-		return entry;
+		return entry && this.contains(entry.target) && this.contains(entry.owner) ? entry : void 0;
 	}
 	self(target) {
 		this.sync();
-		return this.refs.get(target) ?? null;
+		return this.byTarget.get(target)?.ref ?? null;
+	}
+	registerKey(target, input) {
+		if (!this.incremental) return error("UNAVAILABLE");
+		const entry = this.byTarget.get(target);
+		if (!entry) return error("NOT_CLONE");
+		const key = typeof input === "string" && input.trim();
+		if (!key) return error("INVALID_KEY");
+		if (key === entry.key) return success(void 0);
+		const keys = this.bySprite.get(target.sprite).keys;
+		if (keys.has(key)) return error("DUPLICATE_KEY");
+		if (entry.key !== void 0) keys.delete(entry.key);
+		entry.key = key;
+		keys.set(key, entry.ref);
+		return success(void 0);
+	}
+	unregisterKey(target) {
+		if (!this.incremental) return error("UNAVAILABLE");
+		const entry = this.byTarget.get(target);
+		if (!entry) return error("NOT_CLONE");
+		if (entry.key !== void 0) {
+			this.bySprite.get(target.sprite).keys.delete(entry.key);
+			delete entry.key;
+		}
+		return success(void 0);
+	}
+	getByKey(sprite, input) {
+		if (!this.incremental) return error("UNAVAILABLE");
+		const key = typeof input === "string" && input.trim();
+		if (!key) return error("INVALID_KEY");
+		const ref = this.owners.get(sprite?.ownerId)?.keys.get(key);
+		return ref && this.entry(ref) ? success(ref) : error("NOT_FOUND");
+	}
+	hasKey(sprite, key) {
+		const result = this.getByKey(sprite, key);
+		return result.ok || result.code === "NOT_FOUND" ? success(result.ok) : result;
+	}
+	spriteNames() {
+		this.sync();
+		return [...this.names.keys()];
+	}
+	groupNamed(name) {
+		this.sync();
+		const groups = this.names.get(name);
+		if (!groups || groups.size !== 1) return error(groups ? "AMBIGUOUS" : "NOT_FOUND");
+		return success(groups.values().next().value);
+	}
+	resolveSprite(name) {
+		const group = this.groupNamed(name);
+		return group.ok ? success({ ownerId: group.value.owner.id }) : group;
+	}
+	candidates(sprite) {
+		this.sync();
+		const group = this.owners.get(sprite?.ownerId);
+		return group && Array.from(group.entries);
 	}
 	snapshot({ ref, target, owner }) {
 		return Object.freeze({
@@ -533,9 +726,9 @@ var Registry = class {
 		});
 	}
 	list(sprite, name) {
-		const owners = this.vm.targets.filter((t) => original(t) && spriteName(t) === sprite);
-		if (owners.length !== 1) return error(owners.length ? "AMBIGUOUS" : "NOT_FOUND");
-		const refs = Array.from(this.sync()).filter(({ owner, target }) => owner === owners[0] && (name === void 0 || name !== "" && actorName(target) === name)).map((entry) => entry.ref);
+		const group = this.groupNamed(sprite);
+		if (!group.ok) return group;
+		const refs = Array.from(group.value.entries).filter(({ target }) => name === void 0 || name !== "" && actorName(target) === name).map((entry) => entry.ref);
 		return success(Object.freeze(refs));
 	}
 	find(sprite, name) {
@@ -549,7 +742,7 @@ var Registry = class {
 		const variable = nameVariable(target);
 		if (!variable) return error("NO_VARIABLE");
 		const name = input.trim();
-		if (name && Array.from(this.entries.values()).some((e) => e.target !== target && e.target.sprite === target.sprite && actorName(e.target) === name)) return error("DUPLICATE_NAME");
+		if (name && Array.from(this.bySprite.get(target.sprite).entries).some((e) => e.target !== target && actorName(e.target) === name)) return error("DUPLICATE_NAME");
 		variable.value = name;
 		return success(void 0);
 	}
@@ -617,17 +810,16 @@ function listVariables(registry, ref) {
 	return success(Object.freeze(variables));
 }
 async function findWhere(vm, registry, caller, signal, sprite, predicate) {
-	const owner = vm.targets.find((t) => original(t) && t.id === sprite?.ownerId);
-	if (!owner) return error("NOT_FOUND");
+	const candidates = registry.candidates(sprite);
+	if (!candidates) return error("NOT_FOUND");
 	const functions = Reflect.get(vm, functionsKey);
 	if (!functions?.callResult && !(functions?.resolve && functions.call)) return error("UNAVAILABLE");
-	const candidates = Array.from(registry.sync()).filter((e) => e.owner === owner);
 	const matches = [];
 	try {
 		for (const { ref } of candidates) {
 			if (!registry.entry(ref)) continue;
 			const result = await callPredicate(vm, functions, predicate, ref, caller.id, signal);
-			if (signal.aborted || !vm.targets.includes(caller) || Reflect.get(vm, functionsKey) !== functions) return error("CANCELLED");
+			if (signal.aborted || !registry.contains(caller) || Reflect.get(vm, functionsKey) !== functions) return error("CANCELLED");
 			if (!registry.entry(ref)) continue;
 			if (!result.ok) return result;
 			if (typeof result.value !== "boolean") return error("NOT_BOOLEAN");
@@ -645,8 +837,8 @@ function installClones(vm, options = {}) {
 	if (existing?.version === 1) return existing;
 	if (existing) throw Error("Incompatible Clones service");
 	const delivery = new Delivery(vm, options.projectOpcode ?? ((local) => extensionConfig.id + "_" + local));
-	let registry = new Registry(vm);
-	let previous = /* @__PURE__ */ new Map();
+	const incremental = !!(vm.on && (vm.off || vm.removeListener)) && options.targetNotifications !== false;
+	let registry = new Registry(vm, incremental, remove);
 	let pending = [];
 	const ports = /* @__PURE__ */ new Map();
 	const listeners = /* @__PURE__ */ new Set();
@@ -656,7 +848,7 @@ function installClones(vm, options = {}) {
 		if (existing) return existing;
 		const lifetime = new AbortController();
 		const subscriptions = /* @__PURE__ */ new Set();
-		const live = () => !disposed && ports.get(target) === port && vm.targets.includes(target);
+		const live = () => !disposed && ports.get(target) === port && registry.contains(target);
 		async function run(operation, signal) {
 			if (!live()) return error("NO_TARGET");
 			const cancellation = signal ? AbortSignal.any([signal, lifetime.signal]) : lifetime.signal;
@@ -674,6 +866,10 @@ function installClones(vm, options = {}) {
 		}
 		const port = {
 			self: () => live() ? registry.self(target) : null,
+			registerKey: (key) => live() ? registry.registerKey(target, key) : error("NO_TARGET"),
+			unregisterKey: () => live() ? registry.unregisterKey(target) : error("NO_TARGET"),
+			getByKey: (sprite, key) => live() ? registry.getByKey(sprite, key) : error("NO_TARGET"),
+			hasKey: (sprite, key) => live() ? registry.hasKey(sprite, key) : error("NO_TARGET"),
 			list: (sprite) => live() ? registry.list(sprite) : error("NO_TARGET"),
 			find: (sprite, name) => live() ? registry.find(sprite, name) : error("NO_TARGET"),
 			nameSelf: (name) => live() ? registry.nameSelf(target, name) : error("NO_TARGET"),
@@ -709,20 +905,12 @@ function installClones(vm, options = {}) {
 				lifetime.abort();
 			}
 		};
-		if (!disposed && vm.targets.includes(target)) ports.set(target, port);
+		if (!disposed && registry.contains(target)) ports.set(target, port);
 		return Object.freeze(port);
 	}
 	function after() {
 		delivery.step();
-		for (const [target, port] of ports) if (!vm.targets.includes(target)) port.dispose();
-		const next = /* @__PURE__ */ new Map();
-		for (const entry of registry.sync()) {
-			const snapshot = registry.snapshot(entry);
-			next.set(entry.ref, snapshot);
-			if (!previous.has(entry.ref)) pending.push(["added", snapshot]);
-		}
-		for (const [ref, clone] of previous) if (!next.has(ref)) pending.push(["removed", clone]);
-		previous = next;
+		registry.collectChanges(pending);
 	}
 	function before() {
 		delivery.sync(registry);
@@ -731,7 +919,7 @@ function installClones(vm, options = {}) {
 		pending = [];
 		for (const [kind, clone] of batch) {
 			if (generation !== registry || disposed) break;
-			delivery.changed(kind, clone);
+			delivery.changed(registry, kind, clone);
 			for (const listener of [...listeners]) {
 				if (!listeners.has(listener)) continue;
 				try {
@@ -741,22 +929,26 @@ function installClones(vm, options = {}) {
 		}
 	}
 	function remove(target) {
-		if (!target) return;
-		registry.remove(target);
 		delivery.remove(target);
 		ports.get(target)?.dispose();
 	}
 	function reset() {
 		pending = [];
-		previous.clear();
+		registry.clear();
 		for (const port of [...ports.values()]) port.dispose();
 		delivery.reset();
-		registry = new Registry(vm);
+		registry = new Registry(vm, incremental, remove);
 	}
 	const bindings = [
 		["BEFORE_EXECUTE", before],
 		["AFTER_EXECUTE", after],
-		["targetWasRemoved", remove],
+		["targetWasRemoved", (target) => {
+			if (target) registry.remove(target);
+		}],
+		["PROJECT_CHANGED", () => {
+			registry.refreshNames();
+			delivery.invalidate();
+		}],
 		["PROJECT_STOP_ALL", reset],
 		["PROJECT_LOADED", reset],
 		["PROJECT_START", reset]
@@ -765,6 +957,8 @@ function installClones(vm, options = {}) {
 		version: 1,
 		forTarget,
 		reset,
+		spriteNames: () => disposed ? [] : registry.spriteNames(),
+		resolveSprite: (name) => disposed ? error("UNAVAILABLE") : registry.resolveSprite(name),
 		snapshotFor: (thread) => delivery.changes.get(thread),
 		dispose() {
 			if (disposed) return;
@@ -772,6 +966,7 @@ function installClones(vm, options = {}) {
 			const off = vm.off ?? vm.removeListener;
 			for (const [event, listener] of bindings) off?.call(vm, event, listener);
 			reset();
+			delivery.dispose();
 			if (Reflect.get(vm, CLONES_PORT) === service) Reflect.deleteProperty(vm, CLONES_PORT);
 		}
 	};
@@ -888,7 +1083,7 @@ var ClonesExtension = class {
 		};
 	}
 	spriteItems() {
-		const items = this.vm?.targets.filter(original).map(spriteName) ?? [];
+		const items = this.service?.spriteNames?.() ?? this.vm?.targets.filter(original).map(spriteName) ?? [];
 		return items.length ? items : none;
 	}
 	eventItems(targetId) {
@@ -1011,7 +1206,10 @@ var ClonesExtension = class {
 	async findWhere(args, util) {
 		const { thread } = util;
 		const vm = this.vm;
-		const owner = vm?.targets.find((t) => original(t) && spriteName(t) === String(args.SPRITE));
+		const sprite = String(args.SPRITE);
+		const resolved = this.service?.resolveSprite?.(sprite);
+		if (resolved && !resolved.ok) return this.result(thread, resolved);
+		const owner = resolved?.value ?? vm?.targets.find((t) => original(t) && spriteName(t) === sprite);
 		if (!vm || !owner) return this.result(thread, error("NOT_FOUND"));
 		const controller = new AbortController();
 		const off = vm.off ?? vm.removeListener;
@@ -1020,7 +1218,7 @@ var ClonesExtension = class {
 		};
 		if (off && vm.threads?.includes(thread)) vm.on?.("AFTER_EXECUTE", check);
 		try {
-			const refs = await this.port(util)?.findWhere({ ownerId: owner.id }, String(args.PREDICATE), { signal: controller.signal });
+			const refs = await this.port(util)?.findWhere("ownerId" in owner ? owner : { ownerId: owner.id }, String(args.PREDICATE), { signal: controller.signal });
 			return this.result(thread, refs?.ok ? success(JSON.stringify(refs.value)) : refs);
 		} finally {
 			off?.call(vm, "AFTER_EXECUTE", check);

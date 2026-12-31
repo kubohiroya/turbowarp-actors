@@ -1,6 +1,6 @@
 import {error, success, type CloneVM, type CloneTarget, type CloneVariable, type Ref,
   type Result, type SpriteRef, type Thread, type VariableRef} from './api.js';
-import {localScalar, original, type Registry} from './registry.js';
+import {localScalar, type Registry} from './registry.js';
 
 const functionsKey = Symbol.for('@kubohiroya/turbowarp-named-functions/function-calls/v1');
 interface Functions {
@@ -83,17 +83,16 @@ export function listVariables(registry: Registry, ref: Ref): Result<readonly Clo
 
 export async function findWhere(vm: CloneVM, registry: Registry, caller: CloneTarget, signal: AbortSignal,
   sprite: SpriteRef, predicate: string): Promise<Result<readonly Ref[]>> {
-  const owner = vm.targets.find(t => original(t) && t.id === sprite?.ownerId);
-  if (!owner) return error('NOT_FOUND');
+  const candidates = registry.candidates(sprite);
+  if (!candidates) return error('NOT_FOUND');
   const functions: Functions | undefined = Reflect.get(vm, functionsKey);
   if (!functions?.callResult && !(functions?.resolve && functions.call)) return error('UNAVAILABLE');
-  const candidates = Array.from(registry.sync()).filter(e => e.owner === owner);
   const matches: Ref[] = [];
   try {
     for (const {ref} of candidates) {
       if (!registry.entry(ref)) continue;
       const result = await callPredicate(vm, functions, predicate, ref, caller.id, signal);
-      if (signal.aborted || !vm.targets.includes(caller) || Reflect.get(vm, functionsKey) !== functions) {
+      if (signal.aborted || !registry.contains(caller) || Reflect.get(vm, functionsKey) !== functions) {
         return error('CANCELLED');
       }
       if (!registry.entry(ref)) continue;

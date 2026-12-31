@@ -63,13 +63,19 @@ globalThis.exercise = async (language, compiled) => {
   runtime.greenFlag();
   const api = cloneService.forTarget(backdrop);
   runtime._step();
-  const clones = ['A', 'Hanako', 'C'].map(name => {
+  const spriteRef = {ownerId: owner.id};
+  const clones = ['A', 'Hanako', 'C'].map((name, index) => {
     const clone = owner.makeClone();
     runtime.addTarget(clone);
-    cloneService.forTarget(clone).nameSelf(name);
+    const port = cloneService.forTarget(clone);
+    port.nameSelf(name);
+    const result = port.registerKey('seat-' + index);
+    if (!result.ok) throw Error(result.code);
     return clone;
   });
-  const ref = api.find('Villager', 'Hanako').value;
+  // Resolve before the next VM step. The key and the legacy name are independent.
+  const ref = api.getByKey(spriteRef, 'seat-1').value;
+  const sameClone = !!ref && ref === api.find('Villager', 'Hanako').value;
   const count = api.list('Villager').value?.length;
   let leak = false;
   events.forTarget(clones[1]).receive({symbolId: 'hit'}, 'normal', () => { leak = true; });
@@ -88,9 +94,13 @@ globalThis.exercise = async (language, compiled) => {
   }
   const waiting = api.sendTo(ref, {symbolId: 'hit'}, 'too late');
   runtime.disposeTarget(clones[1]);
+  const released = api.hasKey(spriteRef, 'seat-1');
   const replacement = owner.makeClone();
   runtime.addTarget(replacement);
-  cloneService.forTarget(replacement).nameSelf('Hanako');
+  const newPort = cloneService.forTarget(replacement);
+  newPort.nameSelf('Hanako');
+  const registered = newPort.registerKey('seat-1');
+  if (!registered.ok) throw Error(registered.code);
   const reused = api.find('Villager', 'Hanako').value === ref;
   const {code: blocked} = await Promise.race([
     waiting,
@@ -100,9 +110,23 @@ globalThis.exercise = async (language, compiled) => {
   await Promise.resolve();
   runtime._step();
   const leakedPayload = replacement.variables.inbox.value;
-  const fresh = cloneService.forTarget(replacement).self();
+  const fresh = newPort.self();
+  const rebound = !!fresh && fresh !== ref && api.getByKey(spriteRef, 'seat-1').value === fresh;
+  // A provider-only reset must restore hats without a Clones send priming the index.
+  let restored;
+  if (events.registrationEpoch !== undefined) {
+    events.reset();
+    runtime._step();
+    const direct = await events.forTarget(backdrop).deliverTo(replacement, {symbolId: 'hit'}, 'restored');
+    if (!direct.ok) throw Error(direct.code);
+    await Promise.resolve();
+    runtime._step();
+    restored = {accepted: direct.value.accepted, payload: replacement.variables.inbox.value};
+  }
   runtime.stopAll();
-  const stale = !cloneService.forTarget(backdrop).valid(fresh);
+  const nextRun = cloneService.forTarget(backdrop);
+  const stale = !nextRun.valid(fresh);
+  const cleared = nextRun.hasKey(spriteRef, 'seat-1');
   return {count, delivery, inbox, iterations: iterations.value, changes: added, last: last.value,
-    stale, leak, blocked, reused, leakedPayload, port: !!runtime.getThreadExecutionPort};
+    sameClone, released, rebound, restored, cleared, stale, leak, blocked, reused, leakedPayload, port: !!runtime.getThreadExecutionPort};
 };

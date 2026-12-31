@@ -95,7 +95,7 @@ export class ClonesExtension {
         };
     }
     spriteItems() {
-        const items = this.vm?.targets.filter(original).map(spriteName) ?? [];
+        const items = this.service?.spriteNames?.() ?? this.vm?.targets.filter(original).map(spriteName) ?? [];
         return items.length ? items : none;
     }
     eventItems(targetId) {
@@ -220,7 +220,11 @@ export class ClonesExtension {
     async findWhere(args, util) {
         const { thread } = util;
         const vm = this.vm;
-        const owner = vm?.targets.find(t => original(t) && spriteName(t) === String(args.SPRITE));
+        const sprite = String(args.SPRITE);
+        const resolved = this.service?.resolveSprite?.(sprite);
+        if (resolved && !resolved.ok)
+            return this.result(thread, resolved);
+        const owner = resolved?.value ?? vm?.targets.find(t => original(t) && spriteName(t) === sprite);
         if (!vm || !owner)
             return this.result(thread, error('NOT_FOUND'));
         // A stopped script need not imply stop-all or removal of its sprite.
@@ -233,7 +237,7 @@ export class ClonesExtension {
         if (off && vm.threads?.includes(thread))
             vm.on?.('AFTER_EXECUTE', check);
         try {
-            const refs = await this.port(util)?.findWhere({ ownerId: owner.id }, String(args.PREDICATE), { signal: controller.signal });
+            const refs = await this.port(util)?.findWhere('ownerId' in owner ? owner : { ownerId: owner.id }, String(args.PREDICATE), { signal: controller.signal });
             return this.result(thread, refs?.ok ? success(JSON.stringify(refs.value)) : refs);
         }
         finally {
