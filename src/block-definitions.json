@@ -1,12 +1,12 @@
 {
-  "extensionName": "Actors",
+  "extensionName": "Clones",
   "blocks": [
     {
       "opcode": "hasProvider",
       "blockType": "BOOLEAN",
-      "text": "Actors API connected?",
-      "ja": "アクター API に接続している",
-      "description": "Checks whether an Actors provider is available.",
+      "text": "Clones API connected?",
+      "ja": "クローン API に接続している",
+      "description": "Checks whether a Clones provider is available.",
       "arguments": {}
     },
     {
@@ -33,7 +33,7 @@
     {
       "opcode": "self",
       "blockType": "REPORTER",
-      "text": "my actor reference",
+      "text": "my clone reference",
       "ja": "自分の参照",
       "description": "Returns a reference for a live clone only.",
       "arguments": {}
@@ -41,8 +41,8 @@
     {
       "opcode": "nameSelf",
       "blockType": "COMMAND",
-      "text": "set my actor name to [NAME]",
-      "ja": "自分のアクター名を [NAME] にする",
+      "text": "set my clone name to [NAME]",
+      "ja": "自分のクローン名を [NAME] にする",
       "description": "Updates the existing local actorName variable. Empty text clears it.",
       "arguments": {
         "NAME": {
@@ -54,8 +54,8 @@
     {
       "opcode": "myName",
       "blockType": "REPORTER",
-      "text": "my actor name",
-      "ja": "自分のアクター名",
+      "text": "my clone name",
+      "ja": "自分のクローン名",
       "description": "Returns the trimmed local actorName of this clone.",
       "arguments": {}
     },
@@ -253,7 +253,7 @@
     {
       "opcode": "changeProperty",
       "blockType": "REPORTER",
-      "text": "changed actor's [PROPERTY]",
+      "text": "changed clone's [PROPERTY]",
       "ja": "その個体の [PROPERTY]",
       "description": "Reads a snapshot in the current change hat.",
       "arguments": {
@@ -266,8 +266,8 @@
     {
       "opcode": "lastError",
       "blockType": "REPORTER",
-      "text": "last actor error",
-      "ja": "直前のアクター操作のエラー",
+      "text": "last clone error",
+      "ja": "直前のクローン操作のエラー",
       "description": "Returns the error code in this thread without clearing it.",
       "arguments": {}
     }

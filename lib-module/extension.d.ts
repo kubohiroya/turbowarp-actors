@@ -1,23 +1,23 @@
 import type { ScratchApi, TurboWarpExtension } from './runtime-api.js';
-import { type Actors, type ActorTarget, type Thread } from './api.js';
+import { type Clones, type CloneTarget, type Thread } from './api.js';
 type Args = Record<string, unknown>;
 type Util = {
-    target: ActorTarget;
+    target: CloneTarget;
     thread: Thread;
 };
 type LoopUtil = Util & {
     stackFrame: object;
     startBranch(branch: number, loop: boolean): void;
 };
-export declare class ActorsExtension implements TurboWarpExtension {
+export declare class ClonesExtension implements TurboWarpExtension {
     private readonly scratch;
-    readonly api?: Actors | undefined;
+    readonly api?: Clones | undefined;
     private readonly service?;
     private readonly vm?;
     private readonly errors;
     private readonly loops;
     private readonly owned;
-    constructor(scratch: ScratchApi, api?: Actors | undefined);
+    constructor(scratch: ScratchApi, api?: Clones | undefined);
     dispose(): void;
     getInfo(): {
         id: string;

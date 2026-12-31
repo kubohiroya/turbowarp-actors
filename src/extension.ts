@@ -1,15 +1,15 @@
 import {extensionConfig} from './config.js';
 import definitions from './block-definitions.json' with {type: 'json'};
 import type {ScratchApi, TurboWarpExtension} from './runtime-api.js';
-import {error, success, type Actor, type Actors, type ActorService, type ActorTarget,
-  type ActorVM, type Ref, type Result, type Thread, type VariableRef} from './api.js';
+import {error, success, type Clone, type Clones, type CloneService, type CloneTarget,
+  type CloneVM, type Ref, type Result, type Thread, type VariableRef} from './api.js';
 import {events, symbols} from './delivery.js';
 import {scalar} from './queries.js';
 import {original, spriteName} from './registry.js';
-import {ACTORS_PORT, installActors} from './runtime.js';
+import {CLONES_PORT, installClones} from './runtime.js';
 
 type Args = Record<string, unknown>;
-type Util = {target: ActorTarget; thread: Thread};
+type Util = {target: CloneTarget; thread: Thread};
 type LoopUtil = Util & {stackFrame: object; startBranch(branch: number, loop: boolean): void};
 type Loop = {frame: object; refs: readonly Ref[]; index: number};
 type MenuItem = {value: string; text: string};
@@ -28,17 +28,17 @@ function asReporter(result: Result<unknown> | undefined) {
   return error('INVALID_VALUE');
 }
 
-function property(actor: Actor, key: unknown) {
+function property(clone: Clone, key: unknown) {
   return typeof key === 'string' && Object.hasOwn(properties, key) ?
-    success(actor[key as keyof Actor]) : error('INVALID_PROPERTY');
+    success(clone[key as keyof Clone]) : error('INVALID_PROPERTY');
 }
 
-function ownerOf(vm: ActorVM | undefined, variableId: string) {
+function ownerOf(vm: CloneVM | undefined, variableId: string) {
   const owners = vm?.targets.filter(t => original(t) && Object.hasOwn(t.variables ?? {}, variableId));
   return owners?.length === 1 ? owners[0] : undefined;
 }
 
-function variableRef(value: unknown, vm?: ActorVM): VariableRef | undefined {
+function variableRef(value: unknown, vm?: CloneVM): VariableRef | undefined {
   try {
     const parsed = typeof value === 'string' ? JSON.parse(value) : value;
     if (typeof parsed?.variableId !== 'string' || !parsed.variableId) return;
@@ -50,19 +50,19 @@ function variableRef(value: unknown, vm?: ActorVM): VariableRef | undefined {
   } catch { /* A missing or obsolete choice cannot address a variable. */ }
 }
 
-export class ActorsExtension implements TurboWarpExtension {
-  private readonly service?: ActorService;
-  private readonly vm?: ActorVM;
+export class ClonesExtension implements TurboWarpExtension {
+  private readonly service?: CloneService;
+  private readonly vm?: CloneVM;
   private readonly errors = new WeakMap<Thread, string>();
   private readonly loops = new WeakMap<Thread, Loop[]>();
   private readonly owned: boolean;
 
-  constructor(private readonly scratch: ScratchApi, readonly api?: Actors) {
+  constructor(private readonly scratch: ScratchApi, readonly api?: Clones) {
     const vm = scratch.vm?.runtime;
-    this.owned = !api && !!vm && !Reflect.has(vm, ACTORS_PORT);
+    this.owned = !api && !!vm && !Reflect.has(vm, CLONES_PORT);
     if (vm) {
       this.vm = vm;
-      if (!api) this.service = installActors(vm, {
+      if (!api) this.service = installClones(vm, {
         projectOpcode: local => scratch.extensions.projectOpcode?.(local) ?? extensionConfig.id + '_' + local
       });
     }
@@ -78,7 +78,7 @@ export class ActorsExtension implements TurboWarpExtension {
       Object.entries(values).map(([value, label]) => ({text: japanese ? label : value, value}));
     return {
       id: extensionConfig.id,
-      name: japanese ? 'アクター' : this.scratch.translate(definitions.extensionName),
+      name: japanese ? 'クローン' : this.scratch.translate(definitions.extensionName),
       docsURI: extensionConfig.docsURI,
       blockIconURI: extensionConfig.blockIconURI,
       blocks: definitions.blocks.map(block => ({
@@ -129,10 +129,10 @@ export class ActorsExtension implements TurboWarpExtension {
 
   hasProvider(_args?: Args, util?: Util) {
     if (util) this.errors.delete(util.thread);
-    return !!this.api || (!!this.vm && !!this.service && Reflect.get(this.vm, ACTORS_PORT) === this.service);
+    return !!this.api || (!!this.vm && !!this.service && Reflect.get(this.vm, CLONES_PORT) === this.service);
   }
 
-  private port(util: Util): Actors | undefined {
+  private port(util: Util): Clones | undefined {
     return this.api ?? this.service?.forTarget(util.target);
   }
 
@@ -169,8 +169,8 @@ export class ActorsExtension implements TurboWarpExtension {
   myName(_: Args, util: Util) {
     const port = this.port(util);
     const ref = port?.self();
-    const actor = ref ? port?.read(ref) : port && error('NOT_CLONE');
-    return this.result(util.thread, actor?.ok ? success(actor.value.name) : actor);
+    const clone = ref ? port?.read(ref) : port && error('NOT_CLONE');
+    return this.result(util.thread, clone?.ok ? success(clone.value.name) : clone);
   }
 
   find(args: Args, util: Util) {
@@ -216,8 +216,8 @@ export class ActorsExtension implements TurboWarpExtension {
   }
 
   read(args: Args, util: Util) {
-    const actor = this.port(util)?.read(String(args.REF));
-    return this.result(util.thread, actor?.ok ? property(actor.value, args.PROPERTY) : actor);
+    const clone = this.port(util)?.read(String(args.REF));
+    return this.result(util.thread, clone?.ok ? property(clone.value, args.PROPERTY) : clone);
   }
 
   readVariable(args: Args, util: Util) {
@@ -270,7 +270,7 @@ export class ActorsExtension implements TurboWarpExtension {
   }
 
   changeProperty(args: Args, {thread}: Util) {
-    const actor = this.service?.snapshotFor(thread);
-    return this.result(thread, actor ? property(actor, args.PROPERTY) : error('OUTSIDE_CHANGE'));
+    const clone = this.service?.snapshotFor(thread);
+    return this.result(thread, clone ? property(clone, args.PROPERTY) : error('OUTSIDE_CHANGE'));
   }
 }

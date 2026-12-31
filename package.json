@@ -1,17 +1,17 @@
 {
-  "name": "@kubohiroya/turbowarp-actors",
+  "name": "@kubohiroya/turbowarp-clones",
   "version": "0.0.1",
-  "description": "Find live sprites and clones, inspect their public state and notify individual actors.",
+  "description": "Find live clones, read their local variables and send events to individual clones.",
   "author": {
     "name": "Hiroya Kubo",
     "email": "hiroya@cuc.ac.jp",
     "url": "https://github.com/kubohiroya"
   },
   "license": "MPL-2.0",
-  "homepage": "https://github.com/kubohiroya/turbowarp-actors#readme",
+  "homepage": "https://github.com/kubohiroya/turbowarp-clones#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/kubohiroya/turbowarp-actors.git"
+    "url": "git+https://github.com/kubohiroya/turbowarp-clones.git"
   },
   "bugs": {
     "url": "https://github.com/kubohiroya/turbowarp-plus-packages/issues/429"
@@ -20,7 +20,7 @@
     "turbowarp",
     "scratch",
     "extension",
-    "actors"
+    "clones"
   ],
   "type": "module",
   "files": [

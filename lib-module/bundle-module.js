@@ -1,6 +1,6 @@
 import { extensionConfig } from './config.js';
-import { ActorsExtension } from './extension.js';
-export { ActorsExtension };
+import { ClonesExtension } from './extension.js';
+export { ClonesExtension };
 export const bundleModuleMetadata = Object.freeze({
     formatVersion: 1,
     id: extensionConfig.id,
@@ -8,6 +8,9 @@ export const bundleModuleMetadata = Object.freeze({
 });
 /** The host owns the provider and registers the extension explicitly. */
 export function createExtension(scratch, api) {
-    return new ActorsExtension(scratch, api);
+    return new ClonesExtension(scratch, api);
 }
-export { installActors, ACTORS_PORT } from './runtime.js';
+export { installClones, CLONES_PORT } from './runtime.js';
+// Keep imports from the previous package API bound to the same VM service.
+export { ClonesExtension as ActorsExtension };
+export { installClones as installActors, CLONES_PORT as ACTORS_PORT } from './runtime.js';

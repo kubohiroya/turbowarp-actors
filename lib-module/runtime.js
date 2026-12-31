@@ -3,13 +3,14 @@ import { Registry } from './registry.js';
 import { findWhere, hasVariable, listVariables, readVariable } from './queries.js';
 import { Delivery } from './delivery.js';
 import { extensionConfig } from './config.js';
-export const ACTORS_PORT = Symbol.for('@kubohiroya/turbowarp-actors/actors/v1');
-export function installActors(vm, options = {}) {
-    const existing = Reflect.get(vm, ACTORS_PORT);
+// Reuse the original symbol so mixed bundles cannot register duplicate listeners.
+export const CLONES_PORT = Symbol.for('@kubohiroya/turbowarp-actors/actors/v1');
+export function installClones(vm, options = {}) {
+    const existing = Reflect.get(vm, CLONES_PORT);
     if (existing?.version === 1)
         return existing;
     if (existing)
-        throw Error('Incompatible Actors service');
+        throw Error('Incompatible Clones service');
     const delivery = new Delivery(vm, options.projectOpcode ?? (local => extensionConfig.id + '_' + local));
     let registry = new Registry(vm);
     let previous = new Map();
@@ -63,8 +64,8 @@ export function installActors(vm, options = {}) {
             findWhere: (sprite, predicate, request) => run(signal => findWhere(vm, registry, target, signal, sprite, predicate), request?.signal),
             sendTo: (ref, event, data) => run(() => delivery.send(registry, target, ref, event, data)),
             onChange(fn) {
-                const listener = (kind, actor) => { if (live())
-                    fn(kind, actor); };
+                const listener = (kind, clone) => { if (live())
+                    fn(kind, clone); };
                 if (live()) {
                     subscriptions.add(listener);
                     listeners.add(listener);
@@ -97,9 +98,9 @@ export function installActors(vm, options = {}) {
             if (!previous.has(entry.ref))
                 pending.push(['added', snapshot]);
         }
-        for (const [ref, actor] of previous)
+        for (const [ref, clone] of previous)
             if (!next.has(ref))
-                pending.push(['removed', actor]);
+                pending.push(['removed', clone]);
         previous = next;
     }
     function before() {
@@ -107,15 +108,15 @@ export function installActors(vm, options = {}) {
         const generation = registry;
         const batch = pending;
         pending = [];
-        for (const [kind, actor] of batch) {
+        for (const [kind, clone] of batch) {
             if (generation !== registry || disposed)
                 break;
-            delivery.changed(kind, actor);
+            delivery.changed(kind, clone);
             for (const listener of [...listeners]) {
                 if (!listeners.has(listener))
                     continue;
                 try {
-                    listener(kind, actor);
+                    listener(kind, clone);
                 }
                 catch { /* Isolate observers. */ }
             }
@@ -150,11 +151,11 @@ export function installActors(vm, options = {}) {
             for (const [event, listener] of bindings)
                 off?.call(vm, event, listener);
             reset();
-            if (Reflect.get(vm, ACTORS_PORT) === service)
-                Reflect.deleteProperty(vm, ACTORS_PORT);
+            if (Reflect.get(vm, CLONES_PORT) === service)
+                Reflect.deleteProperty(vm, CLONES_PORT);
         }
     };
-    Object.defineProperty(vm, ACTORS_PORT, { value: Object.freeze(service), configurable: true });
+    Object.defineProperty(vm, CLONES_PORT, { value: Object.freeze(service), configurable: true });
     for (const [event, listener] of bindings)
         vm.on?.(event, listener);
     delivery.sync(registry);

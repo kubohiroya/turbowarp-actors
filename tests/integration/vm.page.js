@@ -1,5 +1,5 @@
 import {installEvents} from '../../../turbowarp-events/lib-module/bundle-module.js';
-import {installActors} from '../../lib-module/bundle-module.js';
+import {installClones} from '../../lib-module/bundle-module.js';
 
 const id = 'kubohiroyaactors';
 const common = {
@@ -51,22 +51,22 @@ globalThis.exercise = async (language, compiled) => {
   };
   await import('../../../turbowarp-named-values/dist/turbowarp-named-values.js');
   const events = installEvents(runtime);
-  await import('../../dist/turbowarp-actors.js');
+  await import('../../dist/turbowarp-clones.js');
   await host.loadProject({targets: [stage, sprite], monitors: [], extensions: [id], meta: {semver: '3.0.0'}});
   vm.setCompilerOptions({enabled: compiled});
-  const actors = installActors(runtime);
+  const cloneService = installClones(runtime);
   const owner = runtime.targets.find(target => !target.isStage);
   const backdrop = runtime.getTargetForStage();
   backdrop.extensionStorage.kubohiroyanamedvalues = {version: 1, definitions: [
     {id: 'hit', kind: 'symbol', name: 'Hit', scope: 'global', use: 'event'}
   ]};
   runtime.greenFlag();
-  const api = actors.forTarget(backdrop);
+  const api = cloneService.forTarget(backdrop);
   runtime._step();
   const clones = ['A', 'Hanako', 'C'].map(name => {
     const clone = owner.makeClone();
     runtime.addTarget(clone);
-    actors.forTarget(clone).nameSelf(name);
+    cloneService.forTarget(clone).nameSelf(name);
     return clone;
   });
   const ref = api.find('Villager', 'Hanako').value;
@@ -90,7 +90,7 @@ globalThis.exercise = async (language, compiled) => {
   runtime.disposeTarget(clones[1]);
   const replacement = owner.makeClone();
   runtime.addTarget(replacement);
-  actors.forTarget(replacement).nameSelf('Hanako');
+  cloneService.forTarget(replacement).nameSelf('Hanako');
   const reused = api.find('Villager', 'Hanako').value === ref;
   const {code: blocked} = await Promise.race([
     waiting,
@@ -100,9 +100,9 @@ globalThis.exercise = async (language, compiled) => {
   await Promise.resolve();
   runtime._step();
   const leakedPayload = replacement.variables.inbox.value;
-  const fresh = actors.forTarget(replacement).self();
+  const fresh = cloneService.forTarget(replacement).self();
   runtime.stopAll();
-  const stale = !actors.forTarget(backdrop).valid(fresh);
+  const stale = !cloneService.forTarget(backdrop).valid(fresh);
   return {count, delivery, inbox, iterations: iterations.value, changes: added, last: last.value,
     stale, leak, blocked, reused, leakedPayload, port: !!runtime.getThreadExecutionPort};
 };

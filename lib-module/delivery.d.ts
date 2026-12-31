@@ -1,4 +1,4 @@
-import { type Actor, type ActorTarget, type ActorVM, type EventRef, type Result } from './api.js';
+import { type Clone, type CloneTarget, type CloneVM, type EventRef, type Result } from './api.js';
 import type { Registry } from './registry.js';
 interface Symbols {
     registerMenu?(field: {
@@ -20,21 +20,21 @@ interface TargetEvents {
     receive(event: EventRef, id: string, handle: (context: Context) => Promise<void>, options: {
         targeted: true;
     }): Result<() => void>;
-    deliverTo(target: ActorTarget, event: EventRef, data: unknown): Promise<Result<{
+    deliverTo(target: CloneTarget, event: EventRef, data: unknown): Promise<Result<{
         accepted: number;
     }>>;
 }
 interface Events {
     version: 1;
-    forTarget(target: ActorTarget): TargetEvents;
+    forTarget(target: CloneTarget): TargetEvents;
     capabilities(): {
         targeted: boolean;
     };
     attachContext(thread: object, context: Context): () => void;
     contextFor(thread: object): Context | undefined;
 }
-export declare function symbols(vm: ActorVM): Symbols | undefined;
-export declare function events(vm: ActorVM): Events | undefined;
+export declare function symbols(vm: CloneVM): Symbols | undefined;
+export declare function events(vm: CloneVM): Events | undefined;
 export declare class Delivery {
     private readonly vm;
     private readonly opcode;
@@ -51,14 +51,14 @@ export declare class Delivery {
         visible: boolean;
     }>>;
     private menus;
-    constructor(vm: ActorVM, opcode: (key: string) => string);
+    constructor(vm: CloneVM, opcode: (key: string) => string);
     private launch;
-    changed(kind: 'added' | 'removed', actor: Actor): void;
+    changed(kind: 'added' | 'removed', clone: Clone): void;
     step(): void;
     private index;
     sync(registry: Registry): void;
-    send(registry: Registry, caller: ActorTarget, ref: string, event: EventRef, data: unknown): Promise<Result<number>>;
-    remove(target: ActorTarget): void;
+    send(registry: Registry, caller: CloneTarget, ref: string, event: EventRef, data: unknown): Promise<Result<number>>;
+    remove(target: CloneTarget): void;
     reset(): void;
 }
 export {};

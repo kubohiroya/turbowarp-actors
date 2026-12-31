@@ -4,7 +4,7 @@ import { error, success } from './api.js';
 import { events, symbols } from './delivery.js';
 import { scalar } from './queries.js';
 import { original, spriteName } from './registry.js';
-import { ACTORS_PORT, installActors } from './runtime.js';
+import { CLONES_PORT, installClones } from './runtime.js';
 const properties = { ref: '参照', sprite: 'スプライト', name: '名前', x: 'x座標', y: 'y座標',
     direction: '向き', size: '大きさ', visible: '表示中' };
 const none = [{ text: '—', value: '' }];
@@ -24,9 +24,9 @@ function asReporter(result) {
     catch { /* Circular values cannot be represented as Scratch text. */ }
     return error('INVALID_VALUE');
 }
-function property(actor, key) {
+function property(clone, key) {
     return typeof key === 'string' && Object.hasOwn(properties, key) ?
-        success(actor[key]) : error('INVALID_PROPERTY');
+        success(clone[key]) : error('INVALID_PROPERTY');
 }
 function ownerOf(vm, variableId) {
     const owners = vm?.targets.filter(t => original(t) && Object.hasOwn(t.variables ?? {}, variableId));
@@ -48,18 +48,18 @@ function variableRef(value, vm) {
     }
     catch { /* A missing or obsolete choice cannot address a variable. */ }
 }
-export class ActorsExtension {
+export class ClonesExtension {
     constructor(scratch, api) {
         this.scratch = scratch;
         this.api = api;
         this.errors = new WeakMap();
         this.loops = new WeakMap();
         const vm = scratch.vm?.runtime;
-        this.owned = !api && !!vm && !Reflect.has(vm, ACTORS_PORT);
+        this.owned = !api && !!vm && !Reflect.has(vm, CLONES_PORT);
         if (vm) {
             this.vm = vm;
             if (!api)
-                this.service = installActors(vm, {
+                this.service = installClones(vm, {
                     projectOpcode: local => scratch.extensions.projectOpcode?.(local) ?? extensionConfig.id + '_' + local
                 });
         }
@@ -73,7 +73,7 @@ export class ActorsExtension {
         const choices = (values) => Object.entries(values).map(([value, label]) => ({ text: japanese ? label : value, value }));
         return {
             id: extensionConfig.id,
-            name: japanese ? 'アクター' : this.scratch.translate(definitions.extensionName),
+            name: japanese ? 'クローン' : this.scratch.translate(definitions.extensionName),
             docsURI: extensionConfig.docsURI,
             blockIconURI: extensionConfig.blockIconURI,
             blocks: definitions.blocks.map(block => ({
@@ -121,7 +121,7 @@ export class ActorsExtension {
     hasProvider(_args, util) {
         if (util)
             this.errors.delete(util.thread);
-        return !!this.api || (!!this.vm && !!this.service && Reflect.get(this.vm, ACTORS_PORT) === this.service);
+        return !!this.api || (!!this.vm && !!this.service && Reflect.get(this.vm, CLONES_PORT) === this.service);
     }
     port(util) {
         return this.api ?? this.service?.forTarget(util.target);
@@ -153,8 +153,8 @@ export class ActorsExtension {
     myName(_, util) {
         const port = this.port(util);
         const ref = port?.self();
-        const actor = ref ? port?.read(ref) : port && error('NOT_CLONE');
-        return this.result(util.thread, actor?.ok ? success(actor.value.name) : actor);
+        const clone = ref ? port?.read(ref) : port && error('NOT_CLONE');
+        return this.result(util.thread, clone?.ok ? success(clone.value.name) : clone);
     }
     find(args, util) {
         return this.result(util.thread, this.port(util)?.find(String(args.SPRITE), String(args.NAME)));
@@ -199,8 +199,8 @@ export class ActorsExtension {
         return this.result(thread, loop ? success(loop.refs[loop.index]) : error('OUTSIDE_LOOP'));
     }
     read(args, util) {
-        const actor = this.port(util)?.read(String(args.REF));
-        return this.result(util.thread, actor?.ok ? property(actor.value, args.PROPERTY) : actor);
+        const clone = this.port(util)?.read(String(args.REF));
+        return this.result(util.thread, clone?.ok ? property(clone.value, args.PROPERTY) : clone);
     }
     readVariable(args, util) {
         const variable = variableRef(args.VARIABLE, this.vm);
@@ -249,7 +249,7 @@ export class ActorsExtension {
         return this.result(thread, asReporter(context?.kind === 'targeted' ? success(context.data) : error('OUTSIDE_EVENT')));
     }
     changeProperty(args, { thread }) {
-        const actor = this.service?.snapshotFor(thread);
-        return this.result(thread, actor ? property(actor, args.PROPERTY) : error('OUTSIDE_CHANGE'));
+        const clone = this.service?.snapshotFor(thread);
+        return this.result(thread, clone ? property(clone, args.PROPERTY) : error('OUTSIDE_CHANGE'));
     }
 }

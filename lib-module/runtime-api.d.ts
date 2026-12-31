@@ -1,4 +1,4 @@
-import type { ActorVM } from './api.js';
+import type { CloneVM } from './api.js';
 /** Structural host contract; owners may extend it for optional TurboWarp capabilities. */
 export interface TurboWarpExtension {
     getInfo(): Record<string, unknown>;
@@ -13,7 +13,7 @@ export interface ScratchTranslate {
 }
 export interface ScratchApi {
     vm?: {
-        runtime: ActorVM;
+        runtime: CloneVM;
     };
     extensions: {
         projectOpcode?(opcode: string): string;

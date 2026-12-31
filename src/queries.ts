@@ -1,4 +1,4 @@
-import {error, success, type ActorVM, type ActorTarget, type ActorVariable, type Ref,
+import {error, success, type CloneVM, type CloneTarget, type CloneVariable, type Ref,
   type Result, type SpriteRef, type Thread, type VariableRef} from './api.js';
 import {localScalar, original, type Registry} from './registry.js';
 
@@ -12,7 +12,7 @@ interface Functions {
 
 // Named Functions 0.29.1 exposes the script through onThread. A later port
 // can instead own cancellation and report more precise failure codes.
-async function callPredicate(vm: ActorVM, functions: Functions, predicate: string, ref: Ref,
+async function callPredicate(vm: CloneVM, functions: Functions, predicate: string, ref: Ref,
   callerId: string, signal: AbortSignal): Promise<Result<unknown>> {
   if (functions.callResult) return functions.callResult(predicate, [ref], callerId, {signal});
   if (!functions.resolve || !functions.call) return error('UNAVAILABLE');
@@ -38,7 +38,7 @@ async function callPredicate(vm: ActorVM, functions: Functions, predicate: strin
 }
 
 // Never use the VM's stage fallback. A clone can outlive a local variable on its original.
-export function scalar(target: ActorTarget, id: string) {
+export function scalar(target: CloneTarget, id: string) {
   const vars = target.variables;
   const local = vars && Object.hasOwn(vars, id) ? vars[id] : undefined;
   return id && local && localScalar(local) && typeof local.name === 'string' ? local : undefined;
@@ -69,7 +69,7 @@ export function readVariable(registry: Registry, ref: Ref, variable: VariableRef
   }
 }
 
-export function listVariables(registry: Registry, ref: Ref): Result<readonly ActorVariable[]> {
+export function listVariables(registry: Registry, ref: Ref): Result<readonly CloneVariable[]> {
   const entry = registry.entry(ref);
   if (!entry) return error('STALE_REF');
   const {owner, target} = entry;
@@ -81,7 +81,7 @@ export function listVariables(registry: Registry, ref: Ref): Result<readonly Act
   return success(Object.freeze(variables));
 }
 
-export async function findWhere(vm: ActorVM, registry: Registry, caller: ActorTarget, signal: AbortSignal,
+export async function findWhere(vm: CloneVM, registry: Registry, caller: CloneTarget, signal: AbortSignal,
   sprite: SpriteRef, predicate: string): Promise<Result<readonly Ref[]>> {
   const owner = vm.targets.find(t => original(t) && t.id === sprite?.ownerId);
   if (!owner) return error('NOT_FOUND');

@@ -1,6 +1,6 @@
-// Name: TurboWarp Actors
+// Name: TurboWarp Clones
 // ID: kubohiroyaactors
-// Description: Find live sprites and clones, inspect their public state and notify individual actors.
+// Description: Find live clones, read their local variables and send events to individual clones.
 // By: Hiroya Kubo
 // License: MPL-2.0
 
@@ -10,24 +10,24 @@
 // src/config.ts
 var extensionConfig = Object.freeze({
 	id: "kubohiroyaactors",
-	slug: "turbowarp-actors",
-	name: "TurboWarp Actors",
-	description: "Find live sprites and clones, inspect their public state and notify individual actors.",
+	slug: "turbowarp-clones",
+	name: "TurboWarp Clones",
+	description: "Find live clones, read their local variables and send events to individual clones.",
 	author: "Hiroya Kubo",
 	license: "MPL-2.0",
 	unsandboxed: true,
-	docsURI: "https://github.com/kubohiroya/turbowarp-actors#readme",
+	docsURI: "https://github.com/kubohiroya/turbowarp-clones#readme",
 	blockIconURI: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0OCA0OCI+PHJlY3Qgd2lkdGg9IjQ4IiBoZWlnaHQ9IjQ4IiByeD0iMTIiIGZpbGw9IiNCNTQ3MjYiLz48ZyBzdHJva2U9IndoaXRlIiBmaWxsPSJub25lIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHN0cm9rZS13aWR0aD0iMyI+PGNpcmNsZSBjeD0iMTciIGN5PSIxNyIgcj0iNiIvPjxwYXRoIGQ9Ik02IDM2di0zYTExIDExIDAgMCAxIDIyIDB2M00yOSAxMWE2IDYgMCAwIDEgMCAxMm00IDNxOCAyIDggMTAiLz48L2c+PC9zdmc+Cg=="
 });
 var block_definitions_default = {
-	extensionName: "Actors",
+	extensionName: "Clones",
 	blocks: [
 		{
 			"opcode": "hasProvider",
 			"blockType": "BOOLEAN",
-			"text": "Actors API connected?",
-			"ja": "アクター API に接続している",
-			"description": "Checks whether an Actors provider is available.",
+			"text": "Clones API connected?",
+			"ja": "クローン API に接続している",
+			"description": "Checks whether a Clones provider is available.",
 			"arguments": {}
 		},
 		{
@@ -52,7 +52,7 @@ var block_definitions_default = {
 		{
 			"opcode": "self",
 			"blockType": "REPORTER",
-			"text": "my actor reference",
+			"text": "my clone reference",
 			"ja": "自分の参照",
 			"description": "Returns a reference for a live clone only.",
 			"arguments": {}
@@ -60,8 +60,8 @@ var block_definitions_default = {
 		{
 			"opcode": "nameSelf",
 			"blockType": "COMMAND",
-			"text": "set my actor name to [NAME]",
-			"ja": "自分のアクター名を [NAME] にする",
+			"text": "set my clone name to [NAME]",
+			"ja": "自分のクローン名を [NAME] にする",
 			"description": "Updates the existing local actorName variable. Empty text clears it.",
 			"arguments": { "NAME": {
 				"type": "STRING",
@@ -71,8 +71,8 @@ var block_definitions_default = {
 		{
 			"opcode": "myName",
 			"blockType": "REPORTER",
-			"text": "my actor name",
-			"ja": "自分のアクター名",
+			"text": "my clone name",
+			"ja": "自分のクローン名",
 			"description": "Returns the trimmed local actorName of this clone.",
 			"arguments": {}
 		},
@@ -262,7 +262,7 @@ var block_definitions_default = {
 		{
 			"opcode": "changeProperty",
 			"blockType": "REPORTER",
-			"text": "changed actor's [PROPERTY]",
+			"text": "changed clone's [PROPERTY]",
 			"ja": "その個体の [PROPERTY]",
 			"description": "Reads a snapshot in the current change hat.",
 			"arguments": { "PROPERTY": {
@@ -273,8 +273,8 @@ var block_definitions_default = {
 		{
 			"opcode": "lastError",
 			"blockType": "REPORTER",
-			"text": "last actor error",
-			"ja": "直前のアクター操作のエラー",
+			"text": "last clone error",
+			"ja": "直前のクローン操作のエラー",
 			"description": "Returns the error code in this thread without clearing it.",
 			"arguments": {}
 		}
@@ -346,14 +346,14 @@ var Delivery = class {
 		this.running = /* @__PURE__ */ new Map();
 		this.changes = /* @__PURE__ */ new WeakMap();
 	}
-	async launch(target, id, event, actor) {
+	async launch(target, id, event, clone) {
 		const engine = this.vm.getThreadExecutionPort?.();
 		if (!engine || !this.vm.threads || !this.vm.targets.includes(target)) throw Error("UNAVAILABLE");
 		const thread = engine.startScript(id, target);
 		let detach;
 		try {
 			if (event) detach = event.service.attachContext(thread, event.context);
-			if (actor) this.changes.set(thread, actor);
+			if (clone) this.changes.set(thread, clone);
 		} catch (cause) {
 			this.vm._stopThread?.(thread);
 			throw cause;
@@ -377,12 +377,12 @@ var Delivery = class {
 			if (signal?.aborted) abort();
 		});
 	}
-	changed(kind, actor) {
+	changed(kind, clone) {
 		const stage = this.vm.targets.find((target) => target.isStage);
 		if (!stage?.blocks?.getScripts) return;
 		for (const id of stage.blocks.getScripts()) {
 			const block = stage.blocks.getBlock(id);
-			if (block?.opcode === this.opcode("whenChanged") && block.fields?.SPRITE?.value === actor.sprite && block.fields?.KIND?.value === kind) this.launch(stage, id, void 0, actor).catch(() => {});
+			if (block?.opcode === this.opcode("whenChanged") && block.fields?.SPRITE?.value === clone.sprite && block.fields?.KIND?.value === kind) this.launch(stage, id, void 0, clone).catch(() => {});
 		}
 	}
 	step() {
@@ -639,11 +639,11 @@ async function findWhere(vm, registry, caller, signal, sprite, predicate) {
 	}
 }
 // src/runtime.ts
-var ACTORS_PORT = Symbol.for("@kubohiroya/turbowarp-actors/actors/v1");
-function installActors(vm, options = {}) {
-	const existing = Reflect.get(vm, ACTORS_PORT);
+var CLONES_PORT = Symbol.for("@kubohiroya/turbowarp-actors/actors/v1");
+function installClones(vm, options = {}) {
+	const existing = Reflect.get(vm, CLONES_PORT);
 	if (existing?.version === 1) return existing;
-	if (existing) throw Error("Incompatible Actors service");
+	if (existing) throw Error("Incompatible Clones service");
 	const delivery = new Delivery(vm, options.projectOpcode ?? ((local) => extensionConfig.id + "_" + local));
 	let registry = new Registry(vm);
 	let previous = /* @__PURE__ */ new Map();
@@ -689,8 +689,8 @@ function installActors(vm, options = {}) {
 			findWhere: (sprite, predicate, request) => run((signal) => findWhere(vm, registry, target, signal, sprite, predicate), request?.signal),
 			sendTo: (ref, event, data) => run(() => delivery.send(registry, target, ref, event, data)),
 			onChange(fn) {
-				const listener = (kind, actor) => {
-					if (live()) fn(kind, actor);
+				const listener = (kind, clone) => {
+					if (live()) fn(kind, clone);
 				};
 				if (live()) {
 					subscriptions.add(listener);
@@ -721,7 +721,7 @@ function installActors(vm, options = {}) {
 			next.set(entry.ref, snapshot);
 			if (!previous.has(entry.ref)) pending.push(["added", snapshot]);
 		}
-		for (const [ref, actor] of previous) if (!next.has(ref)) pending.push(["removed", actor]);
+		for (const [ref, clone] of previous) if (!next.has(ref)) pending.push(["removed", clone]);
 		previous = next;
 	}
 	function before() {
@@ -729,13 +729,13 @@ function installActors(vm, options = {}) {
 		const generation = registry;
 		const batch = pending;
 		pending = [];
-		for (const [kind, actor] of batch) {
+		for (const [kind, clone] of batch) {
 			if (generation !== registry || disposed) break;
-			delivery.changed(kind, actor);
+			delivery.changed(kind, clone);
 			for (const listener of [...listeners]) {
 				if (!listeners.has(listener)) continue;
 				try {
-					listener(kind, actor);
+					listener(kind, clone);
 				} catch {}
 			}
 		}
@@ -772,10 +772,10 @@ function installActors(vm, options = {}) {
 			const off = vm.off ?? vm.removeListener;
 			for (const [event, listener] of bindings) off?.call(vm, event, listener);
 			reset();
-			if (Reflect.get(vm, ACTORS_PORT) === service) Reflect.deleteProperty(vm, ACTORS_PORT);
+			if (Reflect.get(vm, CLONES_PORT) === service) Reflect.deleteProperty(vm, CLONES_PORT);
 		}
 	};
-	Object.defineProperty(vm, ACTORS_PORT, {
+	Object.defineProperty(vm, CLONES_PORT, {
 		value: Object.freeze(service),
 		configurable: true
 	});
@@ -809,8 +809,8 @@ function asReporter(result) {
 	} catch {}
 	return error("INVALID_VALUE");
 }
-function property(actor, key) {
-	return typeof key === "string" && Object.hasOwn(properties, key) ? success(actor[key]) : error("INVALID_PROPERTY");
+function property(clone, key) {
+	return typeof key === "string" && Object.hasOwn(properties, key) ? success(clone[key]) : error("INVALID_PROPERTY");
 }
 function ownerOf(vm, variableId) {
 	const owners = vm?.targets.filter((t) => original(t) && Object.hasOwn(t.variables ?? {}, variableId));
@@ -829,17 +829,17 @@ function variableRef(value, vm) {
 		};
 	} catch {}
 }
-var ActorsExtension = class {
+var ClonesExtension = class {
 	constructor(scratch, api) {
 		this.scratch = scratch;
 		this.api = api;
 		this.errors = /* @__PURE__ */ new WeakMap();
 		this.loops = /* @__PURE__ */ new WeakMap();
 		const vm = scratch.vm?.runtime;
-		this.owned = !api && !!vm && !Reflect.has(vm, ACTORS_PORT);
+		this.owned = !api && !!vm && !Reflect.has(vm, CLONES_PORT);
 		if (vm) {
 			this.vm = vm;
-			if (!api) this.service = installActors(vm, { projectOpcode: (local) => scratch.extensions.projectOpcode?.(local) ?? extensionConfig.id + "_" + local });
+			if (!api) this.service = installClones(vm, { projectOpcode: (local) => scratch.extensions.projectOpcode?.(local) ?? extensionConfig.id + "_" + local });
 		}
 	}
 	dispose() {
@@ -853,7 +853,7 @@ var ActorsExtension = class {
 		}));
 		return {
 			id: extensionConfig.id,
-			name: japanese ? "アクター" : this.scratch.translate(block_definitions_default.extensionName),
+			name: japanese ? "クローン" : this.scratch.translate(block_definitions_default.extensionName),
 			docsURI: extensionConfig.docsURI,
 			blockIconURI: extensionConfig.blockIconURI,
 			blocks: block_definitions_default.blocks.map((block) => ({
@@ -910,7 +910,7 @@ var ActorsExtension = class {
 	}
 	hasProvider(_args, util) {
 		if (util) this.errors.delete(util.thread);
-		return !!this.api || !!this.vm && !!this.service && Reflect.get(this.vm, ACTORS_PORT) === this.service;
+		return !!this.api || !!this.vm && !!this.service && Reflect.get(this.vm, CLONES_PORT) === this.service;
 	}
 	port(util) {
 		return this.api ?? this.service?.forTarget(util.target);
@@ -944,8 +944,8 @@ var ActorsExtension = class {
 	myName(_, util) {
 		const port = this.port(util);
 		const ref = port?.self();
-		const actor = ref ? port?.read(ref) : port && error("NOT_CLONE");
-		return this.result(util.thread, actor?.ok ? success(actor.value.name) : actor);
+		const clone = ref ? port?.read(ref) : port && error("NOT_CLONE");
+		return this.result(util.thread, clone?.ok ? success(clone.value.name) : clone);
 	}
 	find(args, util) {
 		return this.result(util.thread, this.port(util)?.find(String(args.SPRITE), String(args.NAME)));
@@ -992,8 +992,8 @@ var ActorsExtension = class {
 		return this.result(thread, loop ? success(loop.refs[loop.index]) : error("OUTSIDE_LOOP"));
 	}
 	read(args, util) {
-		const actor = this.port(util)?.read(String(args.REF));
-		return this.result(util.thread, actor?.ok ? property(actor.value, args.PROPERTY) : actor);
+		const clone = this.port(util)?.read(String(args.REF));
+		return this.result(util.thread, clone?.ok ? property(clone.value, args.PROPERTY) : clone);
 	}
 	readVariable(args, util) {
 		const variable = variableRef(args.VARIABLE, this.vm);
@@ -1035,8 +1035,8 @@ var ActorsExtension = class {
 		return this.result(thread, asReporter(context?.kind === "targeted" ? success(context.data) : error("OUTSIDE_EVENT")));
 	}
 	changeProperty(args, { thread }) {
-		const actor = this.service?.snapshotFor(thread);
-		return this.result(thread, actor ? property(actor, args.PROPERTY) : error("OUTSIDE_CHANGE"));
+		const clone = this.service?.snapshotFor(thread);
+		return this.result(thread, clone ? property(clone, args.PROPERTY) : error("OUTSIDE_CHANGE"));
 	}
 };
 Object.freeze({
@@ -1046,7 +1046,7 @@ Object.freeze({
 });
 /** The host owns the provider and registers the extension explicitly. */
 function createExtension(scratch, api) {
-	return new ActorsExtension(scratch, api);
+	return new ClonesExtension(scratch, api);
 }
 // src/index.ts
 if (extensionConfig.unsandboxed && !Scratch.extensions.unsandboxed) throw new Error(`${extensionConfig.name} must run unsandboxed.`);
