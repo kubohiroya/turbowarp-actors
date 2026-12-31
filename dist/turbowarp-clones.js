@@ -3,6 +3,7 @@
 // Description: Find live clones, read their local variables and send events to individual clones.
 // By: Hiroya Kubo
 // License: MPL-2.0
+// Unsandboxed: required
 
 (function (Scratch) {
   'use strict';

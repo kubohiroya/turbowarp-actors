@@ -57,6 +57,19 @@ describe('Clones', () => {
     }
   });
 
+  it.each(['en', 'ja'])('preserves saved opcodes and argument names (%s)', language => {
+    const {blocks} = createExtension(host(language)).getInfo();
+    const signatures = blocks.map(block => [block.opcode, ...Object.keys(block.arguments).sort()].join(' '));
+    expect(signatures.sort()).toEqual([
+      'changeProperty PROPERTY', 'count SPRITE', 'current', 'eventData', 'find NAME SPRITE',
+      'findWhere PREDICATE SPRITE', 'forEach SPRITE', 'getByKey KEY SPRITE', 'hasKey KEY SPRITE',
+      'hasProvider', 'hasVariable REF VARIABLE', 'isClone', 'lastError', 'listVariables REF', 'myName',
+      'nameSelf NAME', 'read PROPERTY REF', 'readVariable REF VARIABLE', 'registerKey KEY', 'self',
+      'sendTo DATA EVENT REF', 'sendToKey DATA EVENT KEY SPRITE', 'unregisterKey', 'valid REF',
+      'whenAddressed EVENT', 'whenChanged KIND SPRITE'
+    ]);
+  });
+
   it('keeps provider state per instance and never calls it during inspection', () => {
     const provider = new Proxy({} as Clones, {get() { throw Error('unexpected provider access'); }});
     const scratch = host('ja-JP');
