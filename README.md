@@ -4,9 +4,11 @@
 
 English | [日本語](README.ja.md)
 
-Find a clone by a registered key and send an event to that clone alone. The standalone extension `dist/turbowarp-clones.js` needs access to the VM and runs unsandboxed. The development ID is `kubohiroyaactors`. The [26 block definitions](src/block-definitions.json) and [host API](src/api.ts) are provisional.
+Find a clone by a registered key and send an event to that clone alone. The standalone extension `dist/turbowarp-clones.js` needs access to the VM and runs unsandboxed. Projects store the extension ID `kubohiroyaactors`. The [26 block definitions](src/block-definitions.json) and [host API](src/api.ts) are provisional.
 
 Formerly TurboWarp Actors. Existing IDs and opcodes are unchanged. The legacy `installActors` and current `installClones` return the same service. The name blocks still use `actorName`. The [five key blocks](https://github.com/kubohiroya/turbowarp-clones/issues/7) work independently of variables.
+
+The catalog declaration requires Events, which in turn requires Named Values. Both are needed for targeted delivery. Add Named Functions for predicate searches.
 
 ## Example project
 
@@ -93,7 +95,11 @@ pnpm build
 pnpm check
 ```
 
-With built sibling checkouts of `turbowarp-events` and `turbowarp-named-values`, plus the latter's test dependencies and Playwright Chromium, run `node tests/integration/run.mjs`. The headless VM exercises English and Japanese with the compiler enabled and disabled. It checks three clones, iteration, addition hats, all five key blocks, directed delivery, invalidation of a waiting send when another clone takes the deleted clone’s key at queue capacity, and stop all. Packaged HTML and existing projects remain for [compatibility testing](https://github.com/kubohiroya/turbowarp-plus-packages/issues/447).
+Use `pnpm release:archive` for the ZIP and `npm pack --ignore-scripts` for the npm archive. Both commands work locally. Release automation requires a matching version tag and npm publishing configuration.
+
+The [compatibility suite](https://github.com/kubohiroya/turbowarp-plus-packages/issues/447) verified SB3 round trips and Plus Packager offline HTML with a local catalog. Repeat the checks through the public catalog after pinning the released versions.
+
+With built sibling checkouts of `turbowarp-events` and `turbowarp-named-values`, plus the latter's test dependencies and Playwright Chromium, run `node tests/integration/run.mjs`. The headless VM exercises English and Japanese with the compiler enabled and disabled. It checks three clones, iteration, addition hats, all five key blocks, directed delivery, invalidation of a waiting send when another clone takes the deleted clone’s key at queue capacity, and stop all. The standalone bundles use the same event symbol for both paths. Only the addressed clone handles the direct send. An ordinary send reaches the original and the three clones once each. The test also renames a local variable selected from the menu and verifies that the saved ID still reads the value on the same clone.
 
 To roll back, call `dispose()`, remove the host wiring and restore the previous pin. Keep variables and saved blocks intact and retain a compatible build for projects that use them.
 

@@ -4,9 +4,11 @@
 
 [English](README.md) | 日本語
 
-「村人」のクローンを登録キーで探し、その個体だけにイベントを送れます。Plus Editor の一覧を開く必要はありません。単体版 `dist/turbowarp-clones.js` は VM の参照が必要なので、サンドボックス外で読み込んでください。開発用 ID は `kubohiroyaactors` です。[26 ブロックの定義](src/block-definitions.json) と [公開 API](src/api.ts) は暫定です。
+「村人」のクローンを登録キーで探し、その個体だけにイベントを送れます。Plus Editor の一覧を開く必要はありません。単体版 `dist/turbowarp-clones.js` は VM の参照が必要なので、サンドボックス外で読み込んでください。作品に保存する拡張 ID は `kubohiroyaactors` です。[26 ブロックの定義](src/block-definitions.json) と [公開 API](src/api.ts) は暫定です。
 
 旧名は TurboWarp Actors です。既存作品の拡張 ID と opcode を維持し、旧 API の `installActors` と新しい `installClones` は同じサービスを返します。従来の名前ブロックは `actorName` 変数を使い、[キー操作の5ブロック](https://github.com/kubohiroya/turbowarp-clones/issues/7) は変数から独立して動作します。
+
+カタログでは Events を依存先に指定し、Events から Named Values を読み込みます。個別配送にはこの2件が必要です。条件関数で検索する場合は Named Functions も追加してください。
 
 ## 作品例
 
@@ -93,7 +95,11 @@ pnpm build
 pnpm check
 ```
 
-隣にビルド済みの `turbowarp-events` と `turbowarp-named-values` があり、後者のテスト用依存と Playwright Chromium が利用可能なら、`node tests/integration/run.mjs` でヘッドレスの実 VM を検証できます。日英、コンパイラー有効・無効で3体の反復、増加ハット、5つのキー操作ブロックと個別受信、満杯待ち中の削除と同じキーでの再作成、旧参照と待機中の送信の失効、全停止を確認します。配布 HTML と既存作品の回帰確認は [互換性試験](https://github.com/kubohiroya/turbowarp-plus-packages/issues/447) に残ります。
+配布前に `pnpm release:archive` で ZIP、`npm pack --ignore-scripts` で npm 用アーカイブをローカルに作成できます。公開は版と一致するタグと npm 側の公開設定を別途用意してから行います。
+
+単体版の検証では、[共通試験](https://github.com/kubohiroya/turbowarp-plus-packages/issues/447) のローカルカタログから導入し、SB3 の保存・再読込と Plus Packager のオフライン HTML を確認しました。公開カタログ経由の確認は配布版の固定後に行います。
+
+隣にビルド済みの `turbowarp-events` と `turbowarp-named-values` があり、後者のテスト用依存と Playwright Chromium が利用可能なら、`node tests/integration/run.mjs` でヘッドレスの実 VM を検証できます。日英、コンパイラー有効・無効で3体の反復、増加ハット、5つのキー操作ブロックと個別受信、満杯待ち中の削除と同じキーでの再作成、旧参照と待機中の送信の失効、全停止を確認します。同じシンボルでも個別配送は指定したクローンだけ、通常配送は原本と3体のクローンが各1回受信することを単体版で照合します。変数メニューで選んだ専用変数の名前を変えても、同じ ID から対象個体の値を読めることを確認します。
 
 切り戻すときはサービスを `dispose()` してホストの結線を外し、固定版を戻します。保存済み作品の変数やブロックを削除せず、使用中の作品には対応版を残してください。
 

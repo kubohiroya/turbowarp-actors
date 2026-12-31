@@ -41,7 +41,9 @@ try {
       assert.equal(result.iterations, 3);
       assert.equal(result.last, 'C');
       assert.equal(result.stale, true);
-      assert.equal(result.leak, false);
+      assert.deepEqual(result.beforeSend, Array(4).fill([0, '']));
+      assert.deepEqual(result.afterSend, Array(4).fill([1, 'all']));
+      assert.deepEqual(result.menu, {renamed: true, oldName: false, payload: 'by key'});
       await page.close();
     }
   }
