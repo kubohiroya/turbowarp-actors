@@ -10,6 +10,8 @@ export interface Actors<VariableRef = unknown, Value = unknown, SpriteRef = unkn
   find(sprite: string, name: string): Result<Ref>;
   read(ref: Ref): Result<Actor>;
   readVariable(ref: Ref, variable: VariableRef): Result<Value>;
+  hasVariable(ref: Ref, variable: VariableRef): Result<boolean>;
+  listVariables(ref: Ref): Result<readonly ActorVariable[]>;
   findWhere(sprite: SpriteRef, predicate: FunctionRef, options?: {signal?: AbortSignal}): Promise<Result<readonly Ref[]>>;
   nameSelf(name: string): Result<void>;
   sendTo(ref: Ref, event: EventSymbol, data: unknown): Promise<Result<number>>;
@@ -19,18 +21,14 @@ export interface Actors<VariableRef = unknown, Value = unknown, SpriteRef = unkn
 }
 
 export type VariableRef = Readonly<{ownerId: string; variableId: string}>;
+export type ActorVariable = VariableRef & Readonly<{name: string}>;
 export type SpriteRef = Readonly<{ownerId: string}>;
 export type EventRef = string | Readonly<{symbolId: string}> | Readonly<{$symbol: string}>;
 export type ActorPort = Actors<VariableRef, unknown, SpriteRef, string, EventRef>;
 export type Listener = Parameters<ActorPort['onChange']>[0];
-export interface PublicVariables {
-  list?(callerTargetId: string, ownerId: string): readonly {name: string; variableId: string}[];
-  read(callerTargetId: string, instanceTargetId: string, variableId: string): Result<unknown>;
-}
 export interface ActorService {
   readonly version: 1;
   forTarget(target: ActorTarget): ActorPort;
-  publicVariables(): PublicVariables | undefined;
   snapshotFor(thread: object): Actor | undefined;
   reset(): void;
   dispose(): void;
@@ -71,7 +69,6 @@ export interface ActorVM {
 }
 export type ActorOptions = {
   projectOpcode?: (opcode: string) => string;
-  publicVariables?: PublicVariables;
 };
 
 export const success = <T>(value: T) => ({ok: true as const, value});

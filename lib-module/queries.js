@@ -1,6 +1,5 @@
 import { error, success } from './api.js';
 import { localScalar, original } from './registry.js';
-export const variablesKey = Symbol.for('@kubohiroya/turbowarp-named-values/public-variables/v1');
 const functionsKey = Symbol.for('@kubohiroya/turbowarp-named-functions/function-calls/v1');
 // Named Functions 0.29.1 exposes the script through onThread. A later port
 // can instead own cancellation and report more precise failure codes.
@@ -33,29 +32,49 @@ async function callPredicate(vm, functions, predicate, ref, callerId, signal) {
         active = undefined;
     }
 }
-export function readVariable(vm, registry, caller, ref, variable, provider) {
+// Never use the VM's stage fallback. A clone can outlive a local variable on its original.
+export function scalar(target, id) {
+    const vars = target.variables;
+    const local = vars && Object.hasOwn(vars, id) ? vars[id] : undefined;
+    return id && local && localScalar(local) && typeof local.name === 'string' ? local : undefined;
+}
+function lookupVariable(registry, ref, variable) {
     const entry = registry.entry(ref);
     if (!entry)
         return error('STALE_REF');
-    if (!variable || variable.ownerId !== entry.owner.id || !variable.variableId)
+    if (variable?.ownerId !== entry.owner.id || typeof variable.variableId !== 'string' || !variable.variableId) {
         return error('INVALID_VARIABLE');
-    for (const target of [entry.owner, entry.target]) {
-        const vars = target.variables;
-        const local = vars && Object.hasOwn(vars, variable.variableId) && vars[variable.variableId];
-        if (!local || !localScalar(local))
-            return error('INVALID_VARIABLE');
     }
-    // Visibility belongs to Named Values. Never read the raw scalar on failure.
+    return success(scalar(entry.owner, variable.variableId) && scalar(entry.target, variable.variableId));
+}
+export function hasVariable(registry, ref, variable) {
+    const found = lookupVariable(registry, ref, variable);
+    return found.ok ? success(!!found.value) : found;
+}
+export function readVariable(registry, ref, variable) {
+    const found = lookupVariable(registry, ref, variable);
+    if (!found.ok)
+        return found;
+    if (!found.value)
+        return error('INVALID_VARIABLE');
     try {
-        const port = provider ?? Reflect.get(vm, variablesKey);
-        if (!port)
-            return error('UNAVAILABLE');
-        const result = port.read(caller.id, entry.target.id, variable.variableId);
-        return result.ok ? success(structuredClone(result.value)) : result;
+        return success(structuredClone(found.value.value));
     }
     catch {
-        return error('UNAVAILABLE');
+        return error('INVALID_VALUE');
     }
+}
+export function listVariables(registry, ref) {
+    const entry = registry.entry(ref);
+    if (!entry)
+        return error('STALE_REF');
+    const { owner, target } = entry;
+    const variables = Object.keys(owner.variables ?? {}).flatMap(variableId => {
+        const local = scalar(owner, variableId);
+        return local && scalar(target, variableId) ?
+            [Object.freeze({ ownerId: owner.id, variableId, name: local.name })] : [];
+    });
+    return success(Object.freeze(variables));
 }
 export async function findWhere(vm, registry, caller, signal, sprite, predicate) {
     const owner = vm.targets.find(t => original(t) && t.id === sprite?.ownerId);

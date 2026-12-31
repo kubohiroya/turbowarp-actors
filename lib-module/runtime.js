@@ -1,6 +1,6 @@
 import { error, success } from './api.js';
 import { Registry } from './registry.js';
-import { findWhere, readVariable, variablesKey } from './queries.js';
+import { findWhere, hasVariable, listVariables, readVariable } from './queries.js';
 import { Delivery } from './delivery.js';
 import { extensionConfig } from './config.js';
 export const ACTORS_PORT = Symbol.for('@kubohiroya/turbowarp-actors/actors/v1');
@@ -56,7 +56,10 @@ export function installActors(vm, options = {}) {
                 return entry ? success(registry.snapshot(entry)) : error('STALE_REF');
             },
             readVariable: (ref, variable) => live()
-                ? readVariable(vm, registry, target, ref, variable, options.publicVariables) : error('NO_TARGET'),
+                ? readVariable(registry, ref, variable) : error('NO_TARGET'),
+            hasVariable: (ref, variable) => live()
+                ? hasVariable(registry, ref, variable) : error('NO_TARGET'),
+            listVariables: ref => live() ? listVariables(registry, ref) : error('NO_TARGET'),
             findWhere: (sprite, predicate, request) => run(signal => findWhere(vm, registry, target, signal, sprite, predicate), request?.signal),
             sendTo: (ref, event, data) => run(() => delivery.send(registry, target, ref, event, data)),
             onChange(fn) {
@@ -138,7 +141,6 @@ export function installActors(vm, options = {}) {
         ['PROJECT_STOP_ALL', reset], ['PROJECT_LOADED', reset], ['PROJECT_START', reset]
     ];
     const service = {
-        publicVariables: () => options.publicVariables ?? Reflect.get(vm, variablesKey),
         version: 1, forTarget, reset, snapshotFor: thread => delivery.changes.get(thread),
         dispose() {
             if (disposed)

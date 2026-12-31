@@ -145,46 +145,74 @@ describe('live actors', () => {
 });
 
 describe('queries and blocks', () => {
-  it('checks ownership and scalar type before every delegated read, including after revocation', () => {
-    const {vm, api, a, scratch, stage} = project();
-    const ref = value(api.find('村人','花子'));
-    const variable = {ownerId: 'owner', variableId: 'health'};
-    expect(api.readVariable(ref, variable)).toMatchObject({code: 'UNAVAILABLE'});
-    const object = {hp: 10};
-    const read = vi.fn<() => Result<unknown>>(() => ({ok: true, value: object}));
-    Reflect.set(vm, Symbol.for('@kubohiroya/turbowarp-named-values/public-variables/v1'), {
-      read, list: () => [{name: 'HP', variableId: 'health'}]
-    });
+  it('reads only the selected clone and copies nested values without Named Values', () => {
+    const {api, a, b, owner, scratch, stage, remove} = project();
+    const ref = value(api.find('村人', '花子'));
+    const variable = {ownerId: owner.id, variableId: 'health'};
+    const object = {hp: [10]};
+    Object.assign(a.variables.health, {value: object});
+    b.variables.health.value = 23;
+    owner.variables.health.value = 100;
     const ext = createExtension(scratch);
-    const menu = ext.variableItems('stage')[0]!;
-    expect(ext.readVariable({REF: ref, VARIABLE: menu.value}, {target: stage, thread: {}})).toBe('{"hp":10}');
-    expect(value(api.readVariable(ref, variable))).not.toBe(object);
-    expect(read).toHaveBeenCalledWith('stage', 'a', 'health');
-    read.mockReturnValue({ok: false, code: 'PRIVATE'});
-    expect(api.readVariable(ref, variable)).toMatchObject({code: 'PRIVATE'});
+    const args = {REF: ref, VARIABLE: ext.variableItems().find(item => item.text.endsWith(' / HP'))!.value};
+    const util = {target: stage, thread: {}};
+    expect(ext.readVariable(args, util)).toBe('{"hp":[10]}');
+    expect(ext.hasVariable(args, util)).toBe(true);
+    expect(JSON.parse(String(ext.listVariables(args, util)))).toEqual(['actorName', 'HP']);
+    const copy = value(api.readVariable(ref, variable)) as typeof object;
+    copy.hp.push(77);
+    expect(object.hp).toEqual([10]);
+    expect(value(api.readVariable(value(api.find('村人', '太郎')), variable))).toBe(23);
+    expect(owner.variables.health.value).toBe(100);
+    const list = value(api.listVariables(ref));
+    expect(list[1]).toEqual({...variable, name: 'HP'});
+    expect(Object.isFrozen(list)).toBe(true);
+    expect(Object.isFrozen(list[1])).toBe(true);
     expect(api.readVariable(ref, {...variable, ownerId: 'other'})).toMatchObject({code: 'INVALID_VARIABLE'});
+    remove(a);
+    expect(ext.hasVariable(args, util)).toBe(false);
+    expect(ext.listVariables(args, util)).toBe('[]');
+    expect(ext.lastError({}, util)).toBe('STALE_REF');
+    expect(api.readVariable(ref, variable)).toMatchObject({code: 'STALE_REF'});
+    api.dispose();
+    expect(api.listVariables(ref)).toMatchObject({code: 'NO_TARGET'});
+  });
+
+  it('excludes cloud, list, stage-only and missing variables and checks existence without reading values', () => {
+    const {api, owner, a, stage, scratch} = project();
+    const ref = value(api.find('村人', '花子'));
+    const variable = {ownerId: owner.id, variableId: 'health'};
+    stage.variables = {global: {name: 'HP', type: '', value: 99}};
+    for (const target of [owner, a]) Object.assign(target.variables, {
+      cloud: {name: 'cloud', type: '', value: 0, isCloud: true},
+      items: {name: 'list', type: 'list', value: []}
+    });
+    Object.assign(a.variables.health, {value: () => 1});
+    expect(value(api.hasVariable(ref, variable))).toBe(true);
+    expect(api.readVariable(ref, variable)).toMatchObject({code: 'INVALID_VALUE'});
+    expect(createExtension(scratch).variableItems().map(item => item.text)).toEqual(['村人 / actorName', '村人 / HP']);
+    for (const variableId of ['global', 'items', 'cloud', 'gone', '__proto__']) {
+      const choice = {...variable, variableId};
+      expect(value(api.hasVariable(ref, choice))).toBe(false);
+      expect(api.readVariable(ref, choice)).toMatchObject({code: 'INVALID_VARIABLE'});
+    }
     Object.assign(a.variables.health, {isCloud: true});
-    expect(api.readVariable(ref, variable)).toMatchObject({code: 'INVALID_VARIABLE'});
-    expect(read).toHaveBeenCalledTimes(3);
+    expect(value(api.hasVariable(ref, variable))).toBe(false);
+    expect(value(api.listVariables(ref)).map(item => item.variableId)).toEqual(['name']);
   });
 
   it('restores a menu after reload without following names, ambiguous ids or mismatched owners', () => {
-    const load = () => {
-      const p = project();
-      const read = vi.fn(() => ({ok: true, value: 23}));
-      Reflect.set(p.vm, Symbol.for('@kubohiroya/turbowarp-named-values/public-variables/v1'), {
-        read, list: () => [{name: 'HP', variableId: 'health'}]
-      });
-      return {...p, read, ext: createExtension(p.scratch)};
-    };
-    const saved = load().ext.variableItems('stage')[0]!.value;
+    const saved = createExtension(project().scratch).variableItems('stage').find(item => item.text.endsWith(' / HP'))!.value;
     expect(JSON.parse(saved)).toEqual({variableId: 'health'});
-    const {ext, read, targets, owner, stage, api} = load();
+    const {scratch, a, targets, owner, stage, api} = project();
+    const ext = createExtension(scratch);
     owner.id = 'new-runtime-id';
     owner.variables.health.name = 'Life';
+    a.variables.health.value = 23;
     const ref = value(api.find('村人', '花子'));
     const get = (choice: string) => ext.readVariable({REF: ref, VARIABLE: choice}, {target: stage, thread: {}});
     expect(get(saved)).toBe(23);
+    expect(value(api.listVariables(ref))[1]?.name).toBe('Life');
     expect(get(JSON.stringify({ownerId: 'owner', variableId: 'health'}))).toBe('');
     expect(get(JSON.stringify({ownerId: owner.id, variableId: 'health'}))).toBe(23);
     targets.push({...owner, id: 'other', sprite: {name: 'Other'}});
@@ -194,7 +222,7 @@ describe('queries and blocks', () => {
     Reflect.deleteProperty(owner.variables, 'health');
     Object.assign(owner.variables, {newId: {name: 'Life', value: 10, type: ''}});
     expect(get(saved)).toBe('');
-    expect(read).toHaveBeenCalledTimes(2);
+    expect(value(api.hasVariable(ref, {ownerId: owner.id, variableId: 'health'}))).toBe(false);
   });
 
   it('passes the captured predicate unchanged and revalidates the initial set after awaits', async () => {

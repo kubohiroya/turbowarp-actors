@@ -25,7 +25,7 @@ describe('Actors', () => {
     const scratch = host('en');
     const instance = createExtension(scratch);
     expect(scratch.extensions.register).not.toHaveBeenCalled();
-    expect(instance.getInfo().blocks).toHaveLength(19);
+    expect(instance.getInfo().blocks).toHaveLength(21);
     expect(instance.getInfo().blocks[0]).toEqual({
       opcode: 'hasProvider', blockType: 'Boolean', text: definitions.blocks[0]!.text, arguments: {}
     });

@@ -1,7 +1,7 @@
 import {error, success, type Actor, type ActorOptions, type ActorPort, type ActorService,
   type ActorTarget, type ActorVM, type Listener, type Ref, type Result} from './api.js';
 import {Registry} from './registry.js';
-import {findWhere, readVariable, variablesKey} from './queries.js';
+import {findWhere, hasVariable, listVariables, readVariable} from './queries.js';
 import {Delivery} from './delivery.js';
 import {extensionConfig} from './config.js';
 
@@ -55,7 +55,10 @@ export function installActors(vm: ActorVM, options: ActorOptions = {}): ActorSer
         return entry ? success(registry.snapshot(entry)) : error('STALE_REF');
       },
       readVariable: (ref, variable) => live()
-        ? readVariable(vm, registry, target, ref, variable, options.publicVariables) : error('NO_TARGET'),
+        ? readVariable(registry, ref, variable) : error('NO_TARGET'),
+      hasVariable: (ref, variable) => live()
+        ? hasVariable(registry, ref, variable) : error('NO_TARGET'),
+      listVariables: ref => live() ? listVariables(registry, ref) : error('NO_TARGET'),
       findWhere: (sprite, predicate, request) =>
         run(signal => findWhere(vm, registry, target, signal, sprite, predicate), request?.signal),
       sendTo: (ref, event, data) => run(() => delivery.send(registry, target, ref, event, data)),
@@ -128,7 +131,6 @@ export function installActors(vm: ActorVM, options: ActorOptions = {}): ActorSer
   ] as const;
 
   const service: ActorService = {
-    publicVariables: () => options.publicVariables ?? Reflect.get(vm, variablesKey),
     version: 1, forTarget, reset, snapshotFor: thread => delivery.changes.get(thread),
     dispose() {
       if (disposed) return;

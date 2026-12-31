@@ -1,8 +1,7 @@
-import {error, success, type ActorVM, type ActorTarget, type PublicVariables, type Ref,
+import {error, success, type ActorVM, type ActorTarget, type ActorVariable, type Ref,
   type Result, type SpriteRef, type Thread, type VariableRef} from './api.js';
 import {localScalar, original, type Registry} from './registry.js';
 
-export const variablesKey = Symbol.for('@kubohiroya/turbowarp-named-values/public-variables/v1');
 const functionsKey = Symbol.for('@kubohiroya/turbowarp-named-functions/function-calls/v1');
 interface Functions {
   resolve?(callee: string, callerId: string): unknown;
@@ -38,25 +37,48 @@ async function callPredicate(vm: ActorVM, functions: Functions, predicate: strin
   }
 }
 
-export function readVariable(vm: ActorVM, registry: Registry, caller: ActorTarget, ref: string,
-  variable: VariableRef, provider?: PublicVariables): Result<unknown> {
+// Never use the VM's stage fallback. A clone can outlive a local variable on its original.
+export function scalar(target: ActorTarget, id: string) {
+  const vars = target.variables;
+  const local = vars && Object.hasOwn(vars, id) ? vars[id] : undefined;
+  return id && local && localScalar(local) && typeof local.name === 'string' ? local : undefined;
+}
+
+function lookupVariable(registry: Registry, ref: Ref, variable: VariableRef) {
   const entry = registry.entry(ref);
   if (!entry) return error('STALE_REF');
-  if (!variable || variable.ownerId !== entry.owner.id || !variable.variableId) return error('INVALID_VARIABLE');
-  for (const target of [entry.owner, entry.target]) {
-    const vars = target.variables;
-    const local = vars && Object.hasOwn(vars, variable.variableId) && vars[variable.variableId];
-    if (!local || !localScalar(local)) return error('INVALID_VARIABLE');
+  if (variable?.ownerId !== entry.owner.id || typeof variable.variableId !== 'string' || !variable.variableId) {
+    return error('INVALID_VARIABLE');
   }
-  // Visibility belongs to Named Values. Never read the raw scalar on failure.
+  return success(scalar(entry.owner, variable.variableId) && scalar(entry.target, variable.variableId));
+}
+
+export function hasVariable(registry: Registry, ref: Ref, variable: VariableRef): Result<boolean> {
+  const found = lookupVariable(registry, ref, variable);
+  return found.ok ? success(!!found.value) : found;
+}
+
+export function readVariable(registry: Registry, ref: Ref, variable: VariableRef): Result<unknown> {
+  const found = lookupVariable(registry, ref, variable);
+  if (!found.ok) return found;
+  if (!found.value) return error('INVALID_VARIABLE');
   try {
-    const port: PublicVariables | undefined = provider ?? Reflect.get(vm, variablesKey);
-    if (!port) return error('UNAVAILABLE');
-    const result = port.read(caller.id, entry.target.id, variable.variableId);
-    return result.ok ? success(structuredClone(result.value)) : result;
+    return success(structuredClone(found.value.value));
   } catch {
-    return error('UNAVAILABLE');
+    return error('INVALID_VALUE');
   }
+}
+
+export function listVariables(registry: Registry, ref: Ref): Result<readonly ActorVariable[]> {
+  const entry = registry.entry(ref);
+  if (!entry) return error('STALE_REF');
+  const {owner, target} = entry;
+  const variables = Object.keys(owner.variables ?? {}).flatMap(variableId => {
+    const local = scalar(owner, variableId);
+    return local && scalar(target, variableId) ?
+      [Object.freeze({ownerId: owner.id, variableId, name: local.name})] : [];
+  });
+  return success(Object.freeze(variables));
 }
 
 export async function findWhere(vm: ActorVM, registry: Registry, caller: ActorTarget, signal: AbortSignal,
