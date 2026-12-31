@@ -1,0 +1,11 @@
+{
+    "id": "kubohiroyaactors",
+    "slug": "turbowarp-actors",
+    "name": "TurboWarp Actors",
+    "description": "Find live sprites and clones, inspect their public state and notify individual actors.",
+    "author": "Hiroya Kubo",
+    "license": "MPL-2.0",
+    "unsandboxed": false,
+    "docsURI": "https://github.com/kubohiroya/turbowarp-actors#readme",
+    "blockIconURI": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0OCA0OCI+PHJlY3Qgd2lkdGg9IjQ4IiBoZWlnaHQ9IjQ4IiByeD0iMTIiIGZpbGw9IiNCNTQ3MjYiLz48ZyBzdHJva2U9IndoaXRlIiBmaWxsPSJub25lIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHN0cm9rZS13aWR0aD0iMyI+PGNpcmNsZSBjeD0iMTciIGN5PSIxNyIgcj0iNiIvPjxwYXRoIGQ9Ik02IDM2di0zYTExIDExIDAgMCAxIDIyIDB2M00yOSAxMWE2IDYgMCAwIDEgMCAxMm00IDNxOCAyIDggMTAiLz48L2c+PC9zdmc+Cg=="
+}
