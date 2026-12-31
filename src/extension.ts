@@ -32,10 +32,20 @@ function property(actor: Actor, key: unknown) {
     success(actor[key as keyof Actor]) : error('INVALID_PROPERTY');
 }
 
-function variableRef(value: unknown): VariableRef | undefined {
+function ownerOf(vm: ActorVM | undefined, variableId: string) {
+  const owners = vm?.targets.filter(t => original(t) && Object.hasOwn(t.variables ?? {}, variableId));
+  return owners?.length === 1 ? owners[0] : undefined;
+}
+
+function variableRef(value: unknown, vm?: ActorVM): VariableRef | undefined {
   try {
     const parsed = typeof value === 'string' ? JSON.parse(value) : value;
-    if (typeof parsed?.ownerId === 'string' && typeof parsed.variableId === 'string') return parsed;
+    if (typeof parsed?.variableId !== 'string' || !parsed.variableId) return;
+    // Legacy menus and direct callers provide a runtime owner. Never redirect a mismatched pair.
+    if (typeof parsed.ownerId === 'string') return parsed;
+    if (Object.hasOwn(parsed, 'ownerId')) return;
+    const owner = ownerOf(vm, parsed.variableId);
+    if (owner) return {ownerId: owner.id, variableId: parsed.variableId};
   } catch { /* A missing or obsolete choice cannot address a variable. */ }
 }
 
@@ -107,7 +117,10 @@ export class ActorsExtension implements TurboWarpExtension {
     const items: MenuItem[] = [];
     if (id && provider?.list) for (const owner of this.vm?.targets.filter(original) ?? []) {
       for (const {name, variableId} of provider.list(id, owner.id)) {
-        items.push({text: spriteName(owner) + ' / ' + name, value: JSON.stringify({ownerId: owner.id, variableId})});
+        // Target ids change on SB3 reload. Only persist an unambiguous variable id.
+        if (ownerOf(this.vm, variableId) === owner) {
+          items.push({text: spriteName(owner) + ' / ' + name, value: JSON.stringify({variableId})});
+        }
       }
     }
     return items.length ? items : none;
@@ -207,7 +220,7 @@ export class ActorsExtension implements TurboWarpExtension {
   }
 
   readVariable(args: Args, util: Util) {
-    const variable = variableRef(args.VARIABLE);
+    const variable = variableRef(args.VARIABLE, this.vm);
     return this.result(util.thread, asReporter(variable ?
       this.port(util)?.readVariable(String(args.REF), variable) : error('INVALID_VARIABLE')));
   }
