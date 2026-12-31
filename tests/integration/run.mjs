@@ -22,12 +22,16 @@ try {
       assert.deepEqual(errors, []);
       assert.deepEqual(result.delivery, {ok: true, value: 1});
       assert.equal(result.sameClone, true);
+      assert.deepEqual(result.registeredKey, {found: 'same', present: true, error: ''});
+      assert.deepEqual(result.missingKey, {found: '', present: false, error: 'NOT_FOUND'});
+      assert.deepEqual(result.received, [[0, ''], [0, ''], [2, 'by key'], [0, '']]);
       assert.deepEqual(result.released, {ok: true, value: false});
       assert.equal(result.rebound, true);
       if (result.restored !== undefined) {
         assert.deepEqual(result.restored, {accepted: 1, payload: 'restored'});
       }
       assert.deepEqual(result.cleared, {ok: true, value: false});
+      assert.deepEqual(result.unavailable, {ok: false, code: 'UNAVAILABLE'});
       assert.equal(result.blocked, 'STALE_REF');
       assert.equal(result.reused, false);
       assert.equal(result.leakedPayload, '');
