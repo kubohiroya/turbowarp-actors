@@ -56,10 +56,11 @@ export declare class Delivery {
     private provider;
     private epoch;
     private stopWatching;
-    private launchable;
     private dirty;
     private indexed;
     constructor(vm: CloneVM, opcode: (key: string) => string);
+    private ready;
+    available(): boolean;
     private launch;
     changed(registry: Registry, kind: 'added' | 'removed', clone: Clone): void;
     step(): void;

@@ -279,6 +279,70 @@ describe('queries and blocks', () => {
     expect(ext.lastError({}, other)).toBe('');
   });
 
+  it('resolves key blocks per sprite and tracks errors in the calling thread only', async () => {
+    const {scratch, stage, owner, a, b, vm} = project();
+    const extension = createExtension(scratch);
+    const args = {SPRITE: '村人', KEY: 'hana', EVENT: 'hit', DATA: 'arrived'};
+    const target = {target: a, thread: {}};
+    const other = {target: b, thread: {}};
+    const caller = {target: stage, thread: {}};
+    for (const invalid of [stage, owner]) {
+      const util = {target: invalid, thread: {}};
+      extension.registerKey(args, util);
+      expect(extension.lastError({}, util)).toBe('NOT_CLONE');
+    }
+    extension.registerKey(args, target);
+    extension.registerKey(args, other);
+    expect(extension.lastError({}, other)).toBe('DUPLICATE_KEY');
+    expect(extension.getByKey(args, caller)).toBe(extension.self({}, target));
+    expect(extension.hasKey(args, caller)).toBe(true);
+    await extension.sendToKey(args, caller);
+    expect(extension.lastError({}, caller)).toBe('UNAVAILABLE');
+    const deliverTo = vi.fn(async () => ({ok: true, value: {accepted: 1}}));
+    Reflect.set(vm, Symbol.for('@kubohiroya/turbowarp-events/events/v1'), {
+      version: 1, capabilities: () => ({targeted: true}), attachContext: vi.fn(), forTarget: () => ({deliverTo})
+    });
+    await extension.sendToKey(args, caller);
+    expect(deliverTo).toHaveBeenCalledExactlyOnceWith(a, 'hit', 'arrived');
+    expect(extension.lastError({}, caller)).toBe('');
+    extension.unregisterKey({}, target);
+    expect(extension.hasKey(args, caller)).toBe(false);
+    expect(extension.lastError({}, caller)).toBe('');
+    expect(extension.getByKey(args, caller)).toBe('');
+    expect(extension.lastError({}, caller)).toBe('NOT_FOUND');
+    await extension.sendToKey({...args, KEY: '花子'}, caller);
+    expect(extension.lastError({}, caller)).toBe('NOT_FOUND');
+    expect(deliverTo).toHaveBeenCalledOnce();
+    expect(extension.lastError({}, other)).toBe('DUPLICATE_KEY');
+  });
+
+  it('never falls back to legacy names or direct sends when the installed v1 lacks key delivery', async () => {
+    const {vm, scratch, stage, a, api, service} = project();
+    const find = vi.fn(), sendTo = vi.fn();
+    const keyOnly = {...api, find, sendTo};
+    delete keyOnly.sendToKey;
+    const ext = createExtension(scratch, keyOnly);
+    const util = {target: stage, thread: {}};
+    const args = {SPRITE: '村人', KEY: '花子', EVENT: 'hit', DATA: 'arrived'};
+    service.forTarget(a).registerKey!('花子');
+    expect(ext.hasKey(args, util)).toBe(true);
+    await ext.sendToKey(args, util);
+    expect(ext.lastError({}, util)).toBe('UNAVAILABLE');
+    expect(find).not.toHaveBeenCalled();
+    expect(sendTo).not.toHaveBeenCalled();
+    service.dispose();
+    Object.defineProperty(vm, CLONES_PORT, {value: {version: 1, forTarget: () => ({find, sendTo})}});
+    const legacy = createExtension(scratch);
+    legacy.registerKey(args, util);
+    expect(legacy.lastError({}, util)).toBe('UNAVAILABLE');
+    expect(legacy.getByKey(args, util)).toBe('');
+    expect(legacy.hasKey(args, util)).toBe(false);
+    await legacy.sendToKey(args, util);
+    expect(legacy.lastError({}, util)).toBe('UNAVAILABLE');
+    expect(find).not.toHaveBeenCalled();
+    expect(sendTo).not.toHaveBeenCalled();
+  });
+
   it('uses only targeted events and binds the exact context through thread continuation and abort', async () => {
     const {scratch, api, vm, a, stage, threads, before} = project();
     const ext = createExtension(scratch);

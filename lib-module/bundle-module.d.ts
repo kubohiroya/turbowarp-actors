@@ -5,6 +5,15 @@ export type * from './api.js';
 export { supportsCloneKeys } from './api.js';
 export type * from './runtime-api.js';
 export { ClonesExtension };
+/** Direct event locations, using the same schema as TurboWarp Events. */
+export declare function eventBlockMetadata(projectOpcode?: (local: string) => string): readonly Readonly<{
+    operation: "sendToKey" | "sendTo" | "whenAddressed";
+    opcode: string;
+    eventField: "EVENT";
+    location: "field" | "input";
+    waitsForCompletion: false;
+    targeted: true;
+}>[];
 export declare const bundleModuleMetadata: ExtensionModuleMetadata;
 /** The host owns the provider and registers the extension explicitly. */
 export declare function createExtension(scratch: ScratchApi, api?: Clones): ClonesExtension;

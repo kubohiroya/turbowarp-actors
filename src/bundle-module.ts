@@ -8,6 +8,16 @@ export {supportsCloneKeys} from './api.js';
 export type * from './runtime-api.js';
 export {ClonesExtension};
 
+/** Direct event locations, using the same schema as TurboWarp Events. */
+export function eventBlockMetadata(projectOpcode = (local: string) => extensionConfig.id + '_' + local) {
+  return Object.freeze((['whenAddressed', 'sendTo', 'sendToKey'] as const).map(operation =>
+    Object.freeze({
+      operation, opcode: projectOpcode(operation), eventField: 'EVENT' as const,
+      location: operation === 'whenAddressed' ? 'field' as const : 'input' as const,
+      waitsForCompletion: false, targeted: true
+    })));
+}
+
 export const bundleModuleMetadata: ExtensionModuleMetadata = Object.freeze({
   formatVersion: 1,
   id: extensionConfig.id,

@@ -1,7 +1,7 @@
 import {describe, expect, it, vi} from 'vitest';
 import {readFileSync} from 'node:fs';
 import {parseExtensionBuildSettings} from '@kubohiroya/turbowarp-extension-manifest/build-profile';
-import {bundleModuleMetadata, createExtension, type Clones, type ScratchApi} from '../src/bundle-module.js';
+import {bundleModuleMetadata, createExtension, eventBlockMetadata, type Clones, type ScratchApi} from '../src/bundle-module.js';
 import {extensionConfig} from '../src/config.js';
 import definitions from '../src/block-definitions.json' with {type: 'json'};
 
@@ -27,11 +27,34 @@ describe('Clones', () => {
     expect(scratch.extensions.register).not.toHaveBeenCalled();
     expect(instance.getInfo().name).toBe('Clones');
     expect(extensionConfig.slug).toBe('turbowarp-clones');
-    expect(instance.getInfo().blocks).toHaveLength(21);
+    expect(instance.getInfo().blocks).toHaveLength(26);
     expect(instance.getInfo().blocks[0]).toEqual({
       opcode: 'hasProvider', blockType: 'Boolean', text: definitions.blocks[0]!.text, arguments: {}
     });
     expect(instance.hasProvider()).toBe(false);
+  });
+
+  it('describes direct event inputs and fields independently of live registrations', () => {
+    const metadata = eventBlockMetadata(op => 'saved_' + op);
+    expect(metadata.map(m => [m.operation, m.opcode, m.location])).toEqual([
+      ['whenAddressed', 'saved_whenAddressed', 'field'],
+      ['sendTo', 'saved_sendTo', 'input'],
+      ['sendToKey', 'saved_sendToKey', 'input']
+    ]);
+    expect(eventBlockMetadata().every(m => m.opcode === 'kubohiroyaactors_' + m.operation &&
+      m.targeted && !m.waitsForCompletion && m.eventField === 'EVENT')).toBe(true);
+    expect(Object.isFrozen(metadata) && metadata.every(Object.isFrozen)).toBe(true);
+  });
+
+  it.each(['ja', 'en'])('keeps all five key block arguments in sync (%s)', language => {
+    const blocks = createExtension(host(language)).getInfo().blocks;
+    for (const opcode of ['registerKey', 'unregisterKey', 'getByKey', 'hasKey', 'sendToKey']) {
+      const block = blocks.find(item => item.opcode === opcode)!;
+      expect(block.text.includes('キー')).toBe(language === 'ja');
+      if (opcode !== 'unregisterKey') expect(block.arguments.KEY?.defaultValue).toBe(language === 'ja' ? '花子' : 'Hanako');
+      expect([...block.text.matchAll(/\[([A-Z]+)\]/g)].map(m => m[1]).sort()).toEqual(Object.keys(block.arguments).sort());
+      if (opcode === 'registerKey' || opcode === 'unregisterKey') expect(block.filter).toEqual(['sprite']);
+    }
   });
 
   it('keeps provider state per instance and never calls it during inspection', () => {

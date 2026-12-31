@@ -44,6 +44,7 @@ export declare class Registry {
     contains(target: CloneTarget): boolean;
     entry(ref: Ref): Entry | undefined;
     self(target: CloneTarget): string | null;
+    get keysAvailable(): boolean;
     registerKey(target: CloneTarget, input: string): {
         ok: false;
         code: string;

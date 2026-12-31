@@ -34,14 +34,19 @@ export declare class ClonesExtension implements TurboWarpExtension {
             text: string;
             arguments: {
                 [k: string]: {
+                    defaultValue?: string;
                     type: string;
                     menu: string;
                 } | {
-                    type: string;
                     defaultValue: string;
+                    type: string;
                 } | {
+                    defaultValue?: string;
                     type: string;
+                    menu: string;
+                } | {
                     defaultValue: string;
+                    type: string;
                 };
             };
         }[];
@@ -101,6 +106,12 @@ export declare class ClonesExtension implements TurboWarpExtension {
     count(args: Args, util: Util): string | number;
     isClone(_: Args, util: Util): boolean;
     self(_: Args, util: Util): string;
+    registerKey(args: Args, util: Util): void;
+    unregisterKey(_: Args, util: Util): void;
+    private keySprite;
+    getByKey(args: Args, util: Util): string;
+    hasKey(args: Args, util: Util): boolean;
+    sendToKey(args: Args, util: Util): Promise<void>;
     nameSelf(args: Args, util: Util): void;
     myName(_: Args, util: Util): string;
     find(args: Args, util: Util): string;

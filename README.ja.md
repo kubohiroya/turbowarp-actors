@@ -4,20 +4,20 @@
 
 [English](README.md) | 日本語
 
-「村人」のクローンを名前で探し、その個体だけにイベントを送れます。Plus Editor の一覧を開く必要はありません。単体版 `dist/turbowarp-clones.js` は VM の参照が必要なので、サンドボックス外で読み込んでください。開発用 ID は `kubohiroyaactors` です。[21 ブロックの定義](src/block-definitions.json) と [公開 API](src/api.ts) は暫定です。
+「村人」のクローンを登録キーで探し、その個体だけにイベントを送れます。Plus Editor の一覧を開く必要はありません。単体版 `dist/turbowarp-clones.js` は VM の参照が必要なので、サンドボックス外で読み込んでください。開発用 ID は `kubohiroyaactors` です。[26 ブロックの定義](src/block-definitions.json) と [公開 API](src/api.ts) は暫定です。
 
-旧名は TurboWarp Actors です。既存作品の拡張 ID と opcode を維持し、旧 API の `installActors` と新しい `installClones` は同じサービスを返します。従来の名前ブロックは `actorName` 変数を使います。ホストからは変数に依存せず[キーを登録して検索](https://github.com/kubohiroya/turbowarp-clones/issues/6)できます。キーを使うブロックは [#7](https://github.com/kubohiroya/turbowarp-clones/issues/7) で追加予定です。
+旧名は TurboWarp Actors です。既存作品の拡張 ID と opcode を維持し、旧 API の `installActors` と新しい `installClones` は同じサービスを返します。従来の名前ブロックは `actorName` 変数を使い、[キー操作の5ブロック](https://github.com/kubohiroya/turbowarp-clones/issues/7) は変数から独立して動作します。
 
 ## 作品例
 
-1. スプライト「村人」に、このスプライトのみの変数 `actorName` を作ります。3体のクローンを作り、各クローンで「自分のクローン名を … にする」を実行して別々に命名します。空文字で解除できます。直接編集も反映します。
+1. スプライト「村人」に3体のクローンを作ります。生成後に各クローンで「このクローンのキーを [花子] として登録する」を実行します。キーは花子・太郎・次郎のように別々の値を使います。
 2. Named Values で用途がイベントの全体シンボル「到着」を作ります。村人の「自分宛ての [到着] が届くたびに」に「自分宛てのイベントの内容」を言うブロックをつなぎます。
-3. ステージで「[村人] の [花子] の参照」を取得し、この参照に「到着」を「ようこそ」とともに送ります。花子だけが「ようこそ」と言います。通常の受信や標準メッセージには配送しません。
+3. ステージで「[村人] にキー [花子] がある」を確認し、「[村人] のキー [花子] に [到着] をデータ [ようこそ] とともに送る」を実行します。花子だけが「ようこそ」と言います。「[村人] のキー [花子] のクローン」で取得した参照は、「自分のキーを解除する」の後も、その個体が生きている間は使えます。
 4. 「[村人] の各クローンについて」の中で「現在の参照」の x 座標を調べられます。反復は呼出元で生成順に進み、無名も含みます。途中で消えた個体は飛ばし、新しい個体は次回に回します。ステージの増減ハットでは、次のステップから「その個体の [名前]」などで最後の状態を読めます。同一ステップ内に生成・消滅した個体は通知しません。
 
 ## ホストへの接続
 
-次は新しい VM に一度だけ接続する例です。Named Values 0.6.0 と個別配送対応版の Events を使います。個別配送の内容は「自分宛てのイベントの内容」で読みます。Named Values の標準イベント用の `@event` はそのままです。すでに提供済みのサービスはホストで共有してください。import だけでは登録しません。実行中の `util.target` とシンボル ID から `notify(util.target, '村人', '花子', symbolId)` を呼びます。シンボル ID は表示名と区別してください。
+次は新しい VM に一度だけ接続する例です。Named Values 0.7.1 と個別配送対応版の Events を使います。個別配送の内容は「自分宛てのイベントの内容」で読みます。Named Values の標準イベント用の `@event` はそのままです。すでに提供済みのサービスはホストで共有してください。import だけでは登録しません。実行中の `util.target` とシンボル ID から `notify(util.target, '村人', '花子', symbolId)` を呼びます。シンボル ID は表示名と区別してください。
 
 ```js
 import {createExtension as values} from '@kubohiroya/turbowarp-named-values'
@@ -33,11 +33,11 @@ export function register(scratch) {
   const clones = installClones(runtime)
 
   return {
-    async notify(caller, sprite, name, symbolId) {
+    async notify(caller, sprite, key, symbolId) {
+      const owner = clones.resolveSprite?.(sprite)
       const api = clones.forTarget(caller)
-      const match = api.find(sprite, name)
-      if (!match.ok) return match
-      return api.sendTo(match.value, {symbolId}, 'arrived')
+      if (!owner || !api.sendToKey) return {ok: false, code: 'UNAVAILABLE'}
+      return owner.ok ? api.sendToKey(owner.value, key, {symbolId}, 'arrived') : owner
     },
     dispose() {
       clones.dispose()
@@ -65,17 +65,23 @@ const source = service.forTarget(clone)
 const destination = service.resolveSprite('村人')
 const added = source.registerKey('seat-1')
 const sender = service.forTarget(stage)
-if (added.ok && destination.ok) {
-  const ref = sender.getByKey(destination.value, 'seat-1')
-  if (ref.ok) await sender.sendTo(ref.value, {symbolId}, 'arrived')
+if (added.ok && destination.ok && sender.sendToKey) {
+  const result = await sender.sendToKey(destination.value, 'seat-1', {symbolId}, 'arrived')
+  if (!result.ok) throw Error(result.code)
 }
 ```
 
 キーはスプライトごとに一意です。前後の空白を除き、英字の大小は区別します。空は `INVALID_KEY` です。登録と解除はクローン自身に限ります。同じキーを再登録しても影響はなく、空いている別のキーを登録すれば置き換わります。衝突時は `DUPLICATE_KEY` となり、双方の登録を維持します。`unregisterKey()` は繰り返し呼べます。未登録のキーに対して `hasKey({ownerId}, key)` は偽、`getByKey` は `NOT_FOUND` を返します。キーや変数の変更で個体参照は変わりません。キーは複製されず、削除・全停止・再実行・再読込・破棄で該当する登録が失効します。キーと参照の対応表は作品に保存されません。
 
-ホストには購読と解除が可能なイベント通知、`runtime.targets` の末尾への追加、削除ごとの `targetWasRemoved` が必要です。`PROJECT_CHANGED` でスプライト名を更新し、受信ハットの索引を無効化します。この条件を満たさないホストでは拡張登録前の初回接続で `{targetNotifications: false}` を指定します。この指定時やイベント未対応時はキー操作が `UNAVAILABLE` を返し、既存操作は対象一覧を再照合します。呼び出し前に `supportsCloneKeys(service)` で新しい API の有無を確認します。古いサービスが先に登録された場合は登録を維持し、この判定は偽になります。未対応なら名前検索や一斉送信に切り替えずに停止してください。
+ホストには購読と解除が可能なイベント通知、`runtime.targets` の末尾への追加、削除ごとの `targetWasRemoved` が必要です。`PROJECT_CHANGED` でスプライト名を更新し、受信ハットの索引を無効化します。この条件を満たさないホストでは拡張登録前の初回接続で `{targetNotifications: false}` を指定します。この指定時やイベント未対応時はキー操作が `UNAVAILABLE` を返し、既存操作は対象一覧を再照合します。呼び出し前に `supportsCloneKeys(service)` で新しい API の有無を確認します。キー機能を持たない旧サービスが先に登録された場合、この判定は偽になります。未対応なら名前検索や一斉送信に切り替えずに停止してください。
 
 初回構築後は Map と実体の照合でキーを検索します。VM の生成通知は変数の複製よりも早いので、対象が実行時の配列に追加されてから登録します。並べ替えや配列位置の不一致では対象を再照合することがあります。編集や提供者の変更時は受信先の登録を更新します。従来の名前・条件関数による検索は対象スプライトのクローンを列挙します。
+
+## キー指定の個別配送と対応状況
+
+- `sendToKey({ownerId}, key, event, data)` はキーを1回だけ引き、得られた参照で `sendTo` を呼びます。戻り値は受理した専用ハットの件数です。該当なしは成功で0件。待機中にキーの所有者が変わっても最初の個体に配送し、宛先が削除されたら `STALE_REF` で終了します。
+- `service.capabilities?.()` は登録や送信をせず、通知に対応したキー操作の可否を `keys`、Events とスレッド実行ポートによる個別配送の可否を `targeted` で返します。キー検索のみ対応する版もあるため、送信前に `sender.sendToKey` の有無も確認してください。未対応時に全体送信や名前検索へ切り替えません。
+- モジュール版の `eventBlockMetadata(projectOpcode?)` は解析用に `sendTo`・`sendToKey` の入力と `whenAddressed` のフィールドを返します。イベント欄はすべて `EVENT` です。`KEY` は宛先を選ぶ値です。
 
 ## ビルドと検証
 
@@ -87,7 +93,7 @@ pnpm build
 pnpm check
 ```
 
-隣にビルド済みの `turbowarp-events` と `turbowarp-named-values` があり、後者のテスト用依存と Playwright Chromium が利用可能なら、`node tests/integration/run.mjs` でヘッドレスの実 VM を検証できます。日英、コンパイラー有効・無効で3体の反復、増加ハット、キー登録と個別受信、満杯待ち中の削除と同じキーでの再作成、旧参照と待機中の送信の失効、全停止を確認します。配布 HTML と既存作品の回帰確認は [互換性試験](https://github.com/kubohiroya/turbowarp-plus-packages/issues/447) に残ります。
+隣にビルド済みの `turbowarp-events` と `turbowarp-named-values` があり、後者のテスト用依存と Playwright Chromium が利用可能なら、`node tests/integration/run.mjs` でヘッドレスの実 VM を検証できます。日英、コンパイラー有効・無効で3体の反復、増加ハット、5つのキー操作ブロックと個別受信、満杯待ち中の削除と同じキーでの再作成、旧参照と待機中の送信の失効、全停止を確認します。配布 HTML と既存作品の回帰確認は [互換性試験](https://github.com/kubohiroya/turbowarp-plus-packages/issues/447) に残ります。
 
 切り戻すときはサービスを `dispose()` してホストの結線を外し、固定版を戻します。保存済み作品の変数やブロックを削除せず、使用中の作品には対応版を残してください。
 

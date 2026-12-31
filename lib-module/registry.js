@@ -173,6 +173,9 @@ export class Registry {
         this.sync();
         return this.byTarget.get(target)?.ref ?? null;
     }
+    get keysAvailable() {
+        return this.incremental && !this.closed;
+    }
     registerKey(target, input) {
         if (!this.incremental)
             return error('UNAVAILABLE');
