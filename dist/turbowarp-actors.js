@@ -143,9 +143,9 @@ var block_definitions_default = {
 		{
 			"opcode": "readVariable",
 			"blockType": "REPORTER",
-			"text": "public variable [VARIABLE] of [REF]",
-			"ja": "[REF] の公開変数 [VARIABLE]",
-			"description": "Reads only a public, sprite-local scalar via Named Values.",
+			"text": "variable [VARIABLE] of [REF]",
+			"ja": "[REF] の変数 [VARIABLE]",
+			"description": "Reads a sprite-local scalar on the selected clone. Objects and arrays are returned as JSON text.",
 			"arguments": {
 				"VARIABLE": {
 					"type": "STRING",
@@ -156,6 +156,34 @@ var block_definitions_default = {
 					"defaultValue": ""
 				}
 			}
+		},
+		{
+			"opcode": "hasVariable",
+			"blockType": "BOOLEAN",
+			"text": "does [REF] have variable [VARIABLE]?",
+			"ja": "[REF] に変数 [VARIABLE] がある",
+			"description": "Checks the local variable on the original and this clone without reading its value.",
+			"arguments": {
+				"VARIABLE": {
+					"type": "STRING",
+					"menu": "variables"
+				},
+				"REF": {
+					"type": "STRING",
+					"defaultValue": ""
+				}
+			}
+		},
+		{
+			"opcode": "listVariables",
+			"blockType": "REPORTER",
+			"text": "variable names of [REF]",
+			"ja": "[REF] の変数名の一覧",
+			"description": "Returns the local variable names of this clone as a JSON array.",
+			"arguments": { "REF": {
+				"type": "STRING",
+				"defaultValue": ""
+			} }
 		},
 		{
 			"opcode": "findWhere",
@@ -527,7 +555,6 @@ var Registry = class {
 	}
 };
 // src/queries.ts
-var variablesKey = Symbol.for("@kubohiroya/turbowarp-named-values/public-variables/v1");
 var functionsKey = Symbol.for("@kubohiroya/turbowarp-named-functions/function-calls/v1");
 async function callPredicate(vm, functions, predicate, ref, callerId, signal) {
 	if (functions.callResult) return functions.callResult(predicate, [ref], callerId, { signal });
@@ -550,23 +577,44 @@ async function callPredicate(vm, functions, predicate, ref, callerId, signal) {
 		active = void 0;
 	}
 }
-function readVariable(vm, registry, caller, ref, variable, provider) {
+function scalar(target, id) {
+	const vars = target.variables;
+	const local = vars && Object.hasOwn(vars, id) ? vars[id] : void 0;
+	return id && local && localScalar(local) && typeof local.name === "string" ? local : void 0;
+}
+function lookupVariable(registry, ref, variable) {
 	const entry = registry.entry(ref);
 	if (!entry) return error("STALE_REF");
-	if (!variable || variable.ownerId !== entry.owner.id || !variable.variableId) return error("INVALID_VARIABLE");
-	for (const target of [entry.owner, entry.target]) {
-		const vars = target.variables;
-		const local = vars && Object.hasOwn(vars, variable.variableId) && vars[variable.variableId];
-		if (!local || !localScalar(local)) return error("INVALID_VARIABLE");
-	}
+	if (variable?.ownerId !== entry.owner.id || typeof variable.variableId !== "string" || !variable.variableId) return error("INVALID_VARIABLE");
+	return success(scalar(entry.owner, variable.variableId) && scalar(entry.target, variable.variableId));
+}
+function hasVariable(registry, ref, variable) {
+	const found = lookupVariable(registry, ref, variable);
+	return found.ok ? success(!!found.value) : found;
+}
+function readVariable(registry, ref, variable) {
+	const found = lookupVariable(registry, ref, variable);
+	if (!found.ok) return found;
+	if (!found.value) return error("INVALID_VARIABLE");
 	try {
-		const port = provider ?? Reflect.get(vm, variablesKey);
-		if (!port) return error("UNAVAILABLE");
-		const result = port.read(caller.id, entry.target.id, variable.variableId);
-		return result.ok ? success(structuredClone(result.value)) : result;
+		return success(structuredClone(found.value.value));
 	} catch {
-		return error("UNAVAILABLE");
+		return error("INVALID_VALUE");
 	}
+}
+function listVariables(registry, ref) {
+	const entry = registry.entry(ref);
+	if (!entry) return error("STALE_REF");
+	const { owner, target } = entry;
+	const variables = Object.keys(owner.variables ?? {}).flatMap((variableId) => {
+		const local = scalar(owner, variableId);
+		return local && scalar(target, variableId) ? [Object.freeze({
+			ownerId: owner.id,
+			variableId,
+			name: local.name
+		})] : [];
+	});
+	return success(Object.freeze(variables));
 }
 async function findWhere(vm, registry, caller, signal, sprite, predicate) {
 	const owner = vm.targets.find((t) => original(t) && t.id === sprite?.ownerId);
@@ -635,7 +683,9 @@ function installActors(vm, options = {}) {
 				const entry = registry.entry(ref);
 				return entry ? success(registry.snapshot(entry)) : error("STALE_REF");
 			},
-			readVariable: (ref, variable) => live() ? readVariable(vm, registry, target, ref, variable, options.publicVariables) : error("NO_TARGET"),
+			readVariable: (ref, variable) => live() ? readVariable(registry, ref, variable) : error("NO_TARGET"),
+			hasVariable: (ref, variable) => live() ? hasVariable(registry, ref, variable) : error("NO_TARGET"),
+			listVariables: (ref) => live() ? listVariables(registry, ref) : error("NO_TARGET"),
 			findWhere: (sprite, predicate, request) => run((signal) => findWhere(vm, registry, target, signal, sprite, predicate), request?.signal),
 			sendTo: (ref, event, data) => run(() => delivery.send(registry, target, ref, event, data)),
 			onChange(fn) {
@@ -712,7 +762,6 @@ function installActors(vm, options = {}) {
 		["PROJECT_START", reset]
 	];
 	const service = {
-		publicVariables: () => options.publicVariables ?? Reflect.get(vm, variablesKey),
 		version: 1,
 		forTarget,
 		reset,
@@ -848,12 +897,12 @@ var ActorsExtension = class {
 		return items?.length ? items : none;
 	}
 	variableItems(targetId) {
-		const id = targetId ?? this.vm?.getEditingTarget?.()?.id;
-		const provider = this.service?.publicVariables();
+		if (targetId && !this.vm?.targets.some((target) => target.id === targetId)) return none;
 		const items = [];
-		if (id && provider?.list) {
-			for (const owner of this.vm?.targets.filter(original) ?? []) for (const { name, variableId } of provider.list(id, owner.id)) if (ownerOf(this.vm, variableId) === owner) items.push({
-				text: spriteName(owner) + " / " + name,
+		for (const owner of this.vm?.targets.filter(original) ?? []) for (const variableId of Object.keys(owner.variables ?? {})) {
+			const local = scalar(owner, variableId);
+			if (local && ownerOf(this.vm, variableId) === owner) items.push({
+				text: spriteName(owner) + " / " + local.name,
 				value: JSON.stringify({ variableId })
 			});
 		}
@@ -949,6 +998,15 @@ var ActorsExtension = class {
 	readVariable(args, util) {
 		const variable = variableRef(args.VARIABLE, this.vm);
 		return this.result(util.thread, asReporter(variable ? this.port(util)?.readVariable(String(args.REF), variable) : error("INVALID_VARIABLE")));
+	}
+	hasVariable(args, util) {
+		const variable = variableRef(args.VARIABLE, this.vm);
+		const found = variable ? this.port(util)?.hasVariable(String(args.REF), variable) : error("INVALID_VARIABLE");
+		return this.result(util.thread, found) === true;
+	}
+	listVariables(args, util) {
+		const variables = this.port(util)?.listVariables(String(args.REF));
+		return this.result(util.thread, variables?.ok ? success(JSON.stringify(variables.value.map((item) => item.name))) : variables, "[]");
 	}
 	async findWhere(args, util) {
 		const { thread } = util;

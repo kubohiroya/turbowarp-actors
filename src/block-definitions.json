@@ -130,14 +130,44 @@
     {
       "opcode": "readVariable",
       "blockType": "REPORTER",
-      "text": "public variable [VARIABLE] of [REF]",
-      "ja": "[REF] の公開変数 [VARIABLE]",
-      "description": "Reads only a public, sprite-local scalar via Named Values.",
+      "text": "variable [VARIABLE] of [REF]",
+      "ja": "[REF] の変数 [VARIABLE]",
+      "description": "Reads a sprite-local scalar on the selected clone. Objects and arrays are returned as JSON text.",
       "arguments": {
         "VARIABLE": {
           "type": "STRING",
           "menu": "variables"
         },
+        "REF": {
+          "type": "STRING",
+          "defaultValue": ""
+        }
+      }
+    },
+    {
+      "opcode": "hasVariable",
+      "blockType": "BOOLEAN",
+      "text": "does [REF] have variable [VARIABLE]?",
+      "ja": "[REF] に変数 [VARIABLE] がある",
+      "description": "Checks the local variable on the original and this clone without reading its value.",
+      "arguments": {
+        "VARIABLE": {
+          "type": "STRING",
+          "menu": "variables"
+        },
+        "REF": {
+          "type": "STRING",
+          "defaultValue": ""
+        }
+      }
+    },
+    {
+      "opcode": "listVariables",
+      "blockType": "REPORTER",
+      "text": "variable names of [REF]",
+      "ja": "[REF] の変数名の一覧",
+      "description": "Returns the local variable names of this clone as a JSON array.",
+      "arguments": {
         "REF": {
           "type": "STRING",
           "defaultValue": ""

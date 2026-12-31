@@ -110,6 +110,8 @@ export declare class ActorsExtension implements TurboWarpExtension {
     current(_: Args, { thread }: Util): string;
     read(args: Args, util: Util): string | number | boolean;
     readVariable(args: Args, util: Util): string | number | boolean;
+    hasVariable(args: Args, util: Util): boolean;
+    listVariables(args: Args, util: Util): string;
     findWhere(args: Args, util: Util): Promise<unknown>;
     sendTo(args: Args, util: Util): Promise<void>;
     eventData(_: Args, { thread }: Util): string | number | boolean;

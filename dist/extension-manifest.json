@@ -81,6 +81,21 @@
       "arguments": []
     },
     {
+      "opcode": "hasVariable",
+      "blockType": "BOOLEAN",
+      "arguments": [
+        {
+          "id": "REF",
+          "type": "STRING"
+        },
+        {
+          "id": "VARIABLE",
+          "type": "STRING",
+          "menu": "variables"
+        }
+      ]
+    },
+    {
       "opcode": "isClone",
       "blockType": "BOOLEAN",
       "arguments": []
@@ -89,6 +104,16 @@
       "opcode": "lastError",
       "blockType": "REPORTER",
       "arguments": []
+    },
+    {
+      "opcode": "listVariables",
+      "blockType": "REPORTER",
+      "arguments": [
+        {
+          "id": "REF",
+          "type": "STRING"
+        }
+      ]
     },
     {
       "opcode": "myName",

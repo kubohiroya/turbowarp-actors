@@ -4,6 +4,7 @@ import type {ScratchApi, TurboWarpExtension} from './runtime-api.js';
 import {error, success, type Actor, type Actors, type ActorService, type ActorTarget,
   type ActorVM, type Ref, type Result, type Thread, type VariableRef} from './api.js';
 import {events, symbols} from './delivery.js';
+import {scalar} from './queries.js';
 import {original, spriteName} from './registry.js';
 import {ACTORS_PORT, installActors} from './runtime.js';
 
@@ -112,14 +113,14 @@ export class ActorsExtension implements TurboWarpExtension {
   }
 
   variableItems(targetId?: string) {
-    const id = targetId ?? this.vm?.getEditingTarget?.()?.id;
-    const provider = this.service?.publicVariables();
+    if (targetId && !this.vm?.targets.some(target => target.id === targetId)) return none;
     const items: MenuItem[] = [];
-    if (id && provider?.list) for (const owner of this.vm?.targets.filter(original) ?? []) {
-      for (const {name, variableId} of provider.list(id, owner.id)) {
-        // Target ids change on SB3 reload. Only persist an unambiguous variable id.
-        if (ownerOf(this.vm, variableId) === owner) {
-          items.push({text: spriteName(owner) + ' / ' + name, value: JSON.stringify({variableId})});
+    for (const owner of this.vm?.targets.filter(original) ?? []) {
+      for (const variableId of Object.keys(owner.variables ?? {})) {
+        const local = scalar(owner, variableId);
+        // Target IDs change on SB3 reload. Never resolve duplicate IDs by sprite order.
+        if (local && ownerOf(this.vm, variableId) === owner) {
+          items.push({text: spriteName(owner) + ' / ' + local.name, value: JSON.stringify({variableId})});
         }
       }
     }
@@ -223,6 +224,18 @@ export class ActorsExtension implements TurboWarpExtension {
     const variable = variableRef(args.VARIABLE, this.vm);
     return this.result(util.thread, asReporter(variable ?
       this.port(util)?.readVariable(String(args.REF), variable) : error('INVALID_VARIABLE')));
+  }
+
+  hasVariable(args: Args, util: Util) {
+    const variable = variableRef(args.VARIABLE, this.vm);
+    const found = variable ? this.port(util)?.hasVariable(String(args.REF), variable) : error('INVALID_VARIABLE');
+    return this.result(util.thread, found) === true;
+  }
+
+  listVariables(args: Args, util: Util) {
+    const variables = this.port(util)?.listVariables(String(args.REF));
+    return this.result(util.thread, variables?.ok ?
+      success(JSON.stringify(variables.value.map(item => item.name))) : variables, '[]');
   }
 
   async findWhere(args: Args, util: Util) {

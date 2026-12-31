@@ -4,7 +4,7 @@
 
 [English](README.md) | 日本語
 
-「村人」のクローンを名前で探し、その個体だけにイベントを送れます。Plus Editor の一覧を開く必要はありません。単体版 `dist/turbowarp-actors.js` は VM の参照が必要なので、サンドボックス外で読み込んでください。開発用 ID は `kubohiroyaactors` です。[19 ブロックの定義](src/block-definitions.json) と [公開 API](src/api.ts) は暫定です。
+「村人」のクローンを名前で探し、その個体だけにイベントを送れます。Plus Editor の一覧を開く必要はありません。単体版 `dist/turbowarp-actors.js` は VM の参照が必要なので、サンドボックス外で読み込んでください。開発用 ID は `kubohiroyaactors` です。[21 ブロックの定義](src/block-definitions.json) と [公開 API](src/api.ts) は暫定です。
 
 ## 作品例
 
@@ -45,8 +45,8 @@ export function register(scratch) {
 }
 ```
 
-- `installActors(runtime)` は VM ごとに同じサービスを返します。初回に `{projectOpcode, publicVariables}` を指定できます。ホストは実体を `forTarget` に渡します。ハットは Plus VM の `getThreadExecutionPort().startScript` と実行通知を使います。Events の `attachContext` で受信中のスレッドに内容を結び、終了・中断で解除します。`sendTo` は受理件数を返し、該当なしは成功で 0 です。
-- `read(ref)` は参照、スプライト名、名前、座標、向き、大きさ、表示状態の読み取り専用の写しを返します。`readVariable(ref, {ownerId, variableId})` は原本とクローンにある専用変数に限定し、公開判定と値の取得を [Named Values の公開変数ポート](https://github.com/kubohiroya/turbowarp-plus-packages/issues/453) に委譲します。0.6.0 には含まれない `public-variables/v1` 対応版が必要です。新しいメニューは変数 ID を保存し、再読込後に原本を特定します。ID の欠落や重複時は名前で代用しません。従来のメニューは原本 ID も一致するときだけ使えます。`findWhere({ownerId}, predicate)` は Named Functions に関数名または捕捉付きの関数参照の JSON 文字列と各参照を順次渡します。真偽値だけを受け付け、ブロックは JSON の配列を返します。
+- `installActors(runtime)` は VM ごとに同じサービスを返します。初回に `{projectOpcode}` を指定できます。ホストは実体を `forTarget` に渡します。ハットは Plus VM の `getThreadExecutionPort().startScript` と実行通知を使います。Events の `attachContext` で受信中のスレッドに内容を結び、終了・中断で解除します。`sendTo` は受理件数を返し、該当なしは成功で 0 です。
+- `read(ref)` は参照、スプライト名、名前、座標、向き、大きさ、表示状態の読み取り専用の写しを返します。`readVariable(ref, {ownerId, variableId})` は指定したクローンの専用変数を直接読みます。`hasVariable` は値を読まずに有無を確認します。`listVariables(ref)` は原本ID、変数ID、名前を持つ読み取り専用の一覧を返します。ブロックの一覧は変数名のJSON配列です。値が配列やオブジェクトの場合、APIは写し、ブロックはJSON文字列を返します。公開設定も Named Values の登録も不要です。原本には標準の「調べる」を使います。ステージ変数・クラウド変数・リスト・スコープ変数は除外します。メニューには一意な変数IDを保存し、名前で代用しません。旧形式の原本IDは実行時の原本と一致する場合に限り有効です。`findWhere({ownerId}, predicate)` は Named Functions に関数名または捕捉付きの関数参照の JSON 文字列と各参照を順次渡します。真偽値だけを受け付け、ブロックは JSON の配列を返します。
 - Named Functions 0.29.1 では `resolve` と `call` を使います。呼出元から見えない関数や未定義の関数は `NOT_FOUND`、呼び出し失敗は `EXECUTION_FAILED`、真偽以外の結果は `NOT_BOOLEAN` です。`callResult` がある版はその結果コードを保持します。`findWhere({ownerId}, predicate, {signal})` で個別に中断できます。ブロック実行では呼出元スクリプトの停止時にも、処理中の条件判定を中断します。
 - 参照は同一 VM の1回の実行内でのみ有効です。停止、次の緑の旗、作品切替で待機と `onChange` 購読も破棄します。再実行時に `forTarget` で取得し直してください。購読ごとの解除関数もあります。API の失敗は `{ok:false, code}` で、例に `STALE_REF`、`NOT_FOUND`、`AMBIGUOUS`、`UNAVAILABLE` があります。ブロックは空文字または偽を返し、エラーは同じスレッドの次の成功まで「直前のアクター操作のエラー」で読めます。
 
