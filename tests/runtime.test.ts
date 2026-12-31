@@ -168,6 +168,35 @@ describe('queries and blocks', () => {
     expect(read).toHaveBeenCalledTimes(3);
   });
 
+  it('restores a menu after reload without following names, ambiguous ids or mismatched owners', () => {
+    const load = () => {
+      const p = project();
+      const read = vi.fn(() => ({ok: true, value: 23}));
+      Reflect.set(p.vm, Symbol.for('@kubohiroya/turbowarp-named-values/public-variables/v1'), {
+        read, list: () => [{name: 'HP', variableId: 'health'}]
+      });
+      return {...p, read, ext: createExtension(p.scratch)};
+    };
+    const saved = load().ext.variableItems('stage')[0]!.value;
+    expect(JSON.parse(saved)).toEqual({variableId: 'health'});
+    const {ext, read, targets, owner, stage, api} = load();
+    owner.id = 'new-runtime-id';
+    owner.variables.health.name = 'Life';
+    const ref = value(api.find('村人', '花子'));
+    const get = (choice: string) => ext.readVariable({REF: ref, VARIABLE: choice}, {target: stage, thread: {}});
+    expect(get(saved)).toBe(23);
+    expect(get(JSON.stringify({ownerId: 'owner', variableId: 'health'}))).toBe('');
+    expect(get(JSON.stringify({ownerId: owner.id, variableId: 'health'}))).toBe(23);
+    targets.push({...owner, id: 'other', sprite: {name: 'Other'}});
+    expect(get(saved)).toBe('');
+    expect(ext.variableItems('stage')[0]!.value).toBe('');
+    targets.pop();
+    Reflect.deleteProperty(owner.variables, 'health');
+    Object.assign(owner.variables, {newId: {name: 'Life', value: 10, type: ''}});
+    expect(get(saved)).toBe('');
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
   it('passes the captured predicate unchanged and revalidates the initial set after awaits', async () => {
     const {api, a, c, remove, service, vm, targets, clone} = project();
     const selected = service.forTarget(c).self();
