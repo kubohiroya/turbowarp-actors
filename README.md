@@ -4,15 +4,55 @@
 
 English | [日本語](README.ja.md)
 
-Find live sprites and clones, inspect their public state and notify individual actors. This is the development scaffold for [#429](https://github.com/kubohiroya/turbowarp-plus-packages/issues/429). The feature runtime is still planned.
+Find a clone by name and send an event to that clone alone. The standalone extension `dist/turbowarp-actors.js` needs access to the VM and runs unsandboxed. The development ID is `kubohiroyaactors`. The [19 block definitions](src/block-definitions.json) and [host API](src/api.ts) are provisional.
 
-## Current behavior
+## Example project
 
-The **Actors API connected?** block checks only whether the host supplied a provider. Loading `dist/turbowarp-actors.js` on its own registers one block and returns false when queried. It starts no background work or network connections. The development ID `kubohiroyaactors` and opcode `hasProvider` are provisional.
+1. Create a sprite-only variable named `actorName` on Villager. Create three clones and run **set my actor name to** with a different name in each. Use empty text to clear a name. Direct edits are visible on the next lookup.
+2. In Named Values, create a global symbol called Arrival for event use. On Villager, connect **when I receive [Arrival] directly** to a say block that reads **direct event data**.
+3. On the stage, use **reference to [Hanako] in [Villager]** and send Arrival with “Welcome” to that reference. Only Hanako says “Welcome”. Direct delivery skips ordinary event hats and broadcasts.
+4. Inspect the x coordinate of **current reference** inside **for each clone of [Villager]**. The loop runs on the caller in creation order, includes unnamed clones and skips removed ones. New clones join the next loop. On the stage, the change hat exposes the last snapshot through **changed actor's [name]** and other properties at the next step. Clones created and removed within one step are silent.
+
+## Host integration
+
+This example connects a fresh VM once, using Named Values 0.6.0 and an Events build with targeted delivery. Read direct payloads with **direct event data**. Named Values keeps its own `@event` for native events. Reuse existing services on a configured host. Importing the module does not register blocks. Call `notify(util.target, 'Villager', 'Hanako', symbolId)` with the executing target and the event symbol's ID. The display name is separate.
+
+```js
+import {createExtension as values} from '@kubohiroya/turbowarp-named-values'
+import {installEvents} from '@kubohiroya/turbowarp-events'
+import {createExtension, installActors} from '@kubohiroya/turbowarp-actors'
+
+export function register(scratch) {
+  const runtime = scratch.vm.runtime
+  scratch.extensions.register(values(scratch))
+  const events = installEvents(runtime)
+  const extension = createExtension(scratch)
+  scratch.extensions.register(extension)
+  const actors = installActors(runtime)
+
+  return {
+    async notify(caller, sprite, name, symbolId) {
+      const api = actors.forTarget(caller)
+      const match = api.find(sprite, name)
+      if (!match.ok) return match
+      return api.sendTo(match.value, {symbolId}, 'arrived')
+    },
+    dispose() {
+      actors.dispose()
+      events.dispose()
+    }
+  }
+}
+```
+
+- `installActors(runtime)` returns the same service per VM. The first installation accepts `{projectOpcode, publicVariables}`. Pass the real target to `forTarget`. Hats use the Plus VM's `getThreadExecutionPort().startScript` and step notifications. Events attaches the receiving thread's context through `attachContext` until completion or cancellation. `sendTo` returns the number of admissions, including zero for no matching receivers.
+- `read(ref)` returns a frozen copy of the reference, sprite, name, coordinates, direction, size and visibility. `readVariable(ref, {ownerId, variableId})` requires a local scalar on the original and clone. It delegates visibility and reads to the [planned Named Values port](https://github.com/kubohiroya/turbowarp-plus-packages/issues/453), tested with a stand-in. `findWhere({ownerId}, predicate)` passes each reference in order to Named Functions using the function name or a JSON reference with captures. Only boolean results qualify. The block returns a JSON array.
+- Named Functions 0.29.1 uses `resolve` and `call`. A missing or hidden predicate returns `NOT_FOUND`, a failed call returns `EXECUTION_FAILED` and a non-boolean result returns `NOT_BOOLEAN`. Providers with `callResult` retain their specific errors. Pass `{signal}` as the third argument to `findWhere` to cancel just that query. Stopping a calling script also cancels its active predicate.
+- References belong to one run of one VM. Stop all, a new green flag or a project change cancels pending work and `onChange` subscriptions. Reacquire the port with `forTarget` on restart. Each subscription also returns its own release function. Errors are `{ok:false, code}`, including `STALE_REF`, `NOT_FOUND`, `AMBIGUOUS` and `UNAVAILABLE`. Blocks return empty text or false. **Last actor error** retains the code until the next successful operation on that thread.
 
 ## Build and test
 
-Use Node.js 26 and pnpm 11.28.8. The build produces the standalone extension, its manifest, and the typed ESM entry in `lib-module/`.
+Use Node.js 26 and pnpm 11.28.8. The build produces the standalone extension, manifest and typed ESM entry.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -20,17 +60,9 @@ pnpm build
 pnpm check
 ```
 
-## Host integration
+With built sibling checkouts of `turbowarp-events` and `turbowarp-named-values`, plus the latter's test dependencies and Playwright Chromium, run `node tests/integration/run.mjs`. The headless VM exercises English and Japanese with the compiler enabled and disabled. It checks three clones, iteration, addition hats, directed delivery, replacing a clone at queue capacity and stop all. Packaged HTML and existing projects remain for [compatibility testing](https://github.com/kubohiroya/turbowarp-plus-packages/issues/447).
 
-After building, use the local package or its `/bundle-module` export. Importing it does not register blocks. The host supplies and owns the [draft Actors interface](src/api.ts) implementation.
-
-```ts
-import {createExtension, type Actors, type ScratchApi} from '@kubohiroya/turbowarp-actors';
-
-export function register(scratch: ScratchApi, api: Actors) {
-  scratch.extensions.register(createExtension(scratch, api));
-}
-```
+To roll back, call `dispose()`, remove the host wiring and restore the previous pin. Keep variables and saved blocks intact and retain a compatible build for projects that use them.
 
 ## Tracking
 

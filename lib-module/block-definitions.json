@@ -5,8 +5,283 @@
             "opcode": "hasProvider",
             "blockType": "BOOLEAN",
             "text": "Actors API connected?",
-            "description": "Checks whether the host supplied an API provider to this instance.",
+            "ja": "アクター API に接続している",
+            "description": "Checks whether an Actors provider is available.",
+            "arguments": {}
+        },
+        {
+            "opcode": "count",
+            "blockType": "REPORTER",
+            "text": "clone count of [SPRITE]",
+            "ja": "[SPRITE] のクローンの数",
+            "description": "Counts all live clones including unnamed clones.",
+            "arguments": {
+                "SPRITE": {
+                    "type": "STRING",
+                    "menu": "sprites"
+                }
+            }
+        },
+        {
+            "opcode": "isClone",
+            "blockType": "BOOLEAN",
+            "text": "am I a clone?",
+            "ja": "自分はクローン",
+            "description": "Checks whether the current target is a live clone.",
+            "arguments": {}
+        },
+        {
+            "opcode": "self",
+            "blockType": "REPORTER",
+            "text": "my actor reference",
+            "ja": "自分の参照",
+            "description": "Returns a reference for a live clone only.",
+            "arguments": {}
+        },
+        {
+            "opcode": "nameSelf",
+            "blockType": "COMMAND",
+            "text": "set my actor name to [NAME]",
+            "ja": "自分のアクター名を [NAME] にする",
+            "description": "Updates the existing local actorName variable. Empty text clears it.",
+            "arguments": {
+                "NAME": {
+                    "type": "STRING",
+                    "defaultValue": "Hanako"
+                }
+            }
+        },
+        {
+            "opcode": "myName",
+            "blockType": "REPORTER",
+            "text": "my actor name",
+            "ja": "自分のアクター名",
+            "description": "Returns the trimmed local actorName of this clone.",
+            "arguments": {}
+        },
+        {
+            "opcode": "find",
+            "blockType": "REPORTER",
+            "text": "reference to [NAME] in [SPRITE]",
+            "ja": "[SPRITE] の [NAME] の参照",
+            "description": "Returns a reference if exactly one clone has this nonempty name.",
+            "arguments": {
+                "NAME": {
+                    "type": "STRING",
+                    "defaultValue": "Hanako"
+                },
+                "SPRITE": {
+                    "type": "STRING",
+                    "menu": "sprites"
+                }
+            }
+        },
+        {
+            "opcode": "valid",
+            "blockType": "BOOLEAN",
+            "text": "is [REF] valid?",
+            "ja": "[REF] は有効",
+            "description": "Checks the reference against the current VM run.",
+            "arguments": {
+                "REF": {
+                    "type": "STRING",
+                    "defaultValue": ""
+                }
+            }
+        },
+        {
+            "opcode": "forEach",
+            "blockType": "LOOP",
+            "text": "for each clone of [SPRITE]",
+            "ja": "[SPRITE] の各クローンについて",
+            "description": "Runs the body on the caller, skipping removed clones.",
+            "arguments": {
+                "SPRITE": {
+                    "type": "STRING",
+                    "menu": "sprites"
+                }
+            }
+        },
+        {
+            "opcode": "current",
+            "blockType": "REPORTER",
+            "text": "current reference",
+            "ja": "現在の参照",
+            "description": "Returns the innermost loop reference.",
+            "arguments": {}
+        },
+        {
+            "opcode": "read",
+            "blockType": "REPORTER",
+            "text": "[PROPERTY] of [REF]",
+            "ja": "[REF] の [PROPERTY]",
+            "description": "Reads one property of a live clone.",
+            "arguments": {
+                "PROPERTY": {
+                    "type": "STRING",
+                    "menu": "properties"
+                },
+                "REF": {
+                    "type": "STRING",
+                    "defaultValue": ""
+                }
+            }
+        },
+        {
+            "opcode": "readVariable",
+            "blockType": "REPORTER",
+            "text": "public variable [VARIABLE] of [REF]",
+            "ja": "[REF] の公開変数 [VARIABLE]",
+            "description": "Reads only a public, sprite-local scalar via Named Values.",
+            "arguments": {
+                "VARIABLE": {
+                    "type": "STRING",
+                    "menu": "variables"
+                },
+                "REF": {
+                    "type": "STRING",
+                    "defaultValue": ""
+                }
+            }
+        },
+        {
+            "opcode": "findWhere",
+            "blockType": "REPORTER",
+            "text": "clones of [SPRITE] matching [PREDICATE]",
+            "ja": "[SPRITE] のうち [PREDICATE] を満たす参照一覧",
+            "description": "Returns a JSON list of references accepted by the predicate.",
+            "arguments": {
+                "SPRITE": {
+                    "type": "STRING",
+                    "menu": "sprites"
+                },
+                "PREDICATE": {
+                    "type": "STRING",
+                    "defaultValue": "isActive"
+                }
+            }
+        },
+        {
+            "opcode": "sendTo",
+            "blockType": "COMMAND",
+            "text": "send [EVENT] with [DATA] to [REF]",
+            "ja": "[REF] に [EVENT] を [DATA] とともに送る",
+            "description": "Delivers to matching direct hats on this clone only.",
+            "arguments": {
+                "EVENT": {
+                    "type": "STRING",
+                    "menu": "events"
+                },
+                "DATA": {
+                    "type": "STRING",
+                    "defaultValue": ""
+                },
+                "REF": {
+                    "type": "STRING",
+                    "defaultValue": ""
+                }
+            }
+        },
+        {
+            "opcode": "whenAddressed",
+            "blockType": "EVENT",
+            "text": "when I receive [EVENT] directly",
+            "ja": "自分宛ての [EVENT] が届くたびに",
+            "description": "Starts on the addressed clone only.",
+            "arguments": {
+                "EVENT": {
+                    "type": "STRING",
+                    "menu": "directEvents"
+                }
+            }
+        },
+        {
+            "opcode": "eventData",
+            "blockType": "REPORTER",
+            "text": "direct event data",
+            "ja": "自分宛てのイベントの内容",
+            "description": "Returns the payload of the current event.",
+            "arguments": {}
+        },
+        {
+            "opcode": "whenChanged",
+            "blockType": "EVENT",
+            "text": "when a clone of [SPRITE] is [KIND]",
+            "ja": "[SPRITE] が [KIND] とき",
+            "description": "Starts on the stage at the next step.",
+            "arguments": {
+                "SPRITE": {
+                    "type": "STRING",
+                    "menu": "watchSprites"
+                },
+                "KIND": {
+                    "type": "STRING",
+                    "menu": "kinds"
+                }
+            }
+        },
+        {
+            "opcode": "changeProperty",
+            "blockType": "REPORTER",
+            "text": "changed actor's [PROPERTY]",
+            "ja": "その個体の [PROPERTY]",
+            "description": "Reads a snapshot in the current change hat.",
+            "arguments": {
+                "PROPERTY": {
+                    "type": "STRING",
+                    "menu": "properties"
+                }
+            }
+        },
+        {
+            "opcode": "lastError",
+            "blockType": "REPORTER",
+            "text": "last actor error",
+            "ja": "直前のアクター操作のエラー",
+            "description": "Returns the error code in this thread without clearing it.",
             "arguments": {}
         }
-    ]
+    ],
+    "menus": {
+        "sprites": {
+            "acceptReporters": true,
+            "items": "spriteItems"
+        },
+        "watchSprites": {
+            "acceptReporters": false,
+            "items": "spriteItems"
+        },
+        "properties": {
+            "acceptReporters": true,
+            "items": [
+                "ref",
+                "sprite",
+                "name",
+                "x",
+                "y",
+                "direction",
+                "size",
+                "visible"
+            ]
+        },
+        "events": {
+            "acceptReporters": true,
+            "items": "eventItems"
+        },
+        "directEvents": {
+            "acceptReporters": false,
+            "items": "eventItems"
+        },
+        "variables": {
+            "acceptReporters": true,
+            "items": "variableItems"
+        },
+        "kinds": {
+            "acceptReporters": false,
+            "items": [
+                "added",
+                "removed"
+            ]
+        }
+    }
 }

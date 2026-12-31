@@ -3,10 +3,228 @@
   "id": "kubohiroyaactors",
   "blocks": [
     {
+      "opcode": "changeProperty",
+      "blockType": "REPORTER",
+      "arguments": [
+        {
+          "id": "PROPERTY",
+          "type": "STRING",
+          "menu": "properties"
+        }
+      ]
+    },
+    {
+      "opcode": "count",
+      "blockType": "REPORTER",
+      "arguments": [
+        {
+          "id": "SPRITE",
+          "type": "STRING",
+          "menu": "sprites"
+        }
+      ]
+    },
+    {
+      "opcode": "current",
+      "blockType": "REPORTER",
+      "arguments": []
+    },
+    {
+      "opcode": "eventData",
+      "blockType": "REPORTER",
+      "arguments": []
+    },
+    {
+      "opcode": "find",
+      "blockType": "REPORTER",
+      "arguments": [
+        {
+          "id": "NAME",
+          "type": "STRING"
+        },
+        {
+          "id": "SPRITE",
+          "type": "STRING",
+          "menu": "sprites"
+        }
+      ]
+    },
+    {
+      "opcode": "findWhere",
+      "blockType": "REPORTER",
+      "arguments": [
+        {
+          "id": "PREDICATE",
+          "type": "STRING"
+        },
+        {
+          "id": "SPRITE",
+          "type": "STRING",
+          "menu": "sprites"
+        }
+      ]
+    },
+    {
+      "opcode": "forEach",
+      "blockType": "LOOP",
+      "arguments": [
+        {
+          "id": "SPRITE",
+          "type": "STRING",
+          "menu": "sprites"
+        }
+      ]
+    },
+    {
       "opcode": "hasProvider",
       "blockType": "BOOLEAN",
       "arguments": []
+    },
+    {
+      "opcode": "isClone",
+      "blockType": "BOOLEAN",
+      "arguments": []
+    },
+    {
+      "opcode": "lastError",
+      "blockType": "REPORTER",
+      "arguments": []
+    },
+    {
+      "opcode": "myName",
+      "blockType": "REPORTER",
+      "arguments": []
+    },
+    {
+      "opcode": "nameSelf",
+      "blockType": "COMMAND",
+      "arguments": [
+        {
+          "id": "NAME",
+          "type": "STRING"
+        }
+      ]
+    },
+    {
+      "opcode": "read",
+      "blockType": "REPORTER",
+      "arguments": [
+        {
+          "id": "PROPERTY",
+          "type": "STRING",
+          "menu": "properties"
+        },
+        {
+          "id": "REF",
+          "type": "STRING"
+        }
+      ]
+    },
+    {
+      "opcode": "readVariable",
+      "blockType": "REPORTER",
+      "arguments": [
+        {
+          "id": "REF",
+          "type": "STRING"
+        },
+        {
+          "id": "VARIABLE",
+          "type": "STRING",
+          "menu": "variables"
+        }
+      ]
+    },
+    {
+      "opcode": "self",
+      "blockType": "REPORTER",
+      "arguments": []
+    },
+    {
+      "opcode": "sendTo",
+      "blockType": "COMMAND",
+      "arguments": [
+        {
+          "id": "DATA",
+          "type": "STRING"
+        },
+        {
+          "id": "EVENT",
+          "type": "STRING",
+          "menu": "events"
+        },
+        {
+          "id": "REF",
+          "type": "STRING"
+        }
+      ]
+    },
+    {
+      "opcode": "valid",
+      "blockType": "BOOLEAN",
+      "arguments": [
+        {
+          "id": "REF",
+          "type": "STRING"
+        }
+      ]
+    },
+    {
+      "opcode": "whenAddressed",
+      "blockType": "EVENT",
+      "arguments": [
+        {
+          "id": "EVENT",
+          "type": "STRING",
+          "menu": "directEvents"
+        }
+      ]
+    },
+    {
+      "opcode": "whenChanged",
+      "blockType": "EVENT",
+      "arguments": [
+        {
+          "id": "KIND",
+          "type": "STRING",
+          "menu": "kinds"
+        },
+        {
+          "id": "SPRITE",
+          "type": "STRING",
+          "menu": "watchSprites"
+        }
+      ]
     }
   ],
-  "menus": []
+  "menus": [
+    {
+      "id": "directEvents",
+      "acceptReporters": false
+    },
+    {
+      "id": "events",
+      "acceptReporters": true
+    },
+    {
+      "id": "kinds",
+      "acceptReporters": false
+    },
+    {
+      "id": "properties",
+      "acceptReporters": true
+    },
+    {
+      "id": "sprites",
+      "acceptReporters": true
+    },
+    {
+      "id": "variables",
+      "acceptReporters": true
+    },
+    {
+      "id": "watchSprites",
+      "acceptReporters": false
+    }
+  ]
 }
