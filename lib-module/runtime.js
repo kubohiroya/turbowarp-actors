@@ -46,6 +46,12 @@ export function installClones(vm, options = {}) {
         }
         const port = {
             self: () => live() ? registry.self(target) : null,
+            resolveSprite: name => live() ? registry.resolveSprite(name) : error('NO_TARGET'),
+            async sendToKey(sprite, key, event, data) {
+                // Pin the reference before an admission wait can allow a key reassignment.
+                const ref = port.getByKey(sprite, key);
+                return ref.ok ? port.sendTo(ref.value, event, data) : ref;
+            },
             registerKey: key => live() ? registry.registerKey(target, key) : error('NO_TARGET'),
             unregisterKey: () => live() ? registry.unregisterKey(target) : error('NO_TARGET'),
             getByKey: (sprite, key) => live() ? registry.getByKey(sprite, key) : error('NO_TARGET'),
@@ -134,6 +140,7 @@ export function installClones(vm, options = {}) {
     ];
     const service = {
         version: 1, forTarget, reset,
+        capabilities: () => ({ keys: !disposed && registry.keysAvailable, targeted: !disposed && delivery.available() }),
         spriteNames: () => disposed ? [] : registry.spriteNames(),
         resolveSprite: name => disposed ? error('UNAVAILABLE') : registry.resolveSprite(name),
         snapshotFor: thread => delivery.changes.get(thread),

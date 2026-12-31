@@ -58,6 +58,59 @@ var block_definitions_default = {
 			"arguments": {}
 		},
 		{
+			"opcode": "registerKey",
+			"blockType": "COMMAND",
+			"text": "register [KEY] as my clone key",
+			"ja": "このクローンのキーを [KEY] として登録する",
+			"description": "Registers a unique key for this clone within its sprite.",
+			"arguments": { "KEY": {
+				"type": "STRING",
+				"defaultValue": "Hanako"
+			} }
+		},
+		{
+			"opcode": "unregisterKey",
+			"blockType": "COMMAND",
+			"text": "release my clone key",
+			"ja": "自分のキーを解除する",
+			"description": "Releases the current key without invalidating this clone’s reference.",
+			"arguments": {}
+		},
+		{
+			"opcode": "getByKey",
+			"blockType": "REPORTER",
+			"text": "clone of [SPRITE] with key [KEY]",
+			"ja": "[SPRITE] のキー [KEY] のクローン",
+			"description": "Returns the live clone reference registered for this sprite and key.",
+			"arguments": {
+				"SPRITE": {
+					"type": "STRING",
+					"menu": "sprites"
+				},
+				"KEY": {
+					"type": "STRING",
+					"defaultValue": "Hanako"
+				}
+			}
+		},
+		{
+			"opcode": "hasKey",
+			"blockType": "BOOLEAN",
+			"text": "does [SPRITE] have key [KEY]?",
+			"ja": "[SPRITE] にキー [KEY] がある",
+			"description": "Checks whether a clone of this sprite has registered the key.",
+			"arguments": {
+				"SPRITE": {
+					"type": "STRING",
+					"menu": "sprites"
+				},
+				"KEY": {
+					"type": "STRING",
+					"defaultValue": "Hanako"
+				}
+			}
+		},
+		{
 			"opcode": "nameSelf",
 			"blockType": "COMMAND",
 			"text": "set my clone name to [NAME]",
@@ -224,6 +277,31 @@ var block_definitions_default = {
 			}
 		},
 		{
+			"opcode": "sendToKey",
+			"blockType": "COMMAND",
+			"text": "send [EVENT] with data [DATA] to [SPRITE] with key [KEY]",
+			"ja": "[SPRITE] のキー [KEY] に [EVENT] をデータ [DATA] とともに送る",
+			"description": "Resolves the key once and sends only to the addressed clone.",
+			"arguments": {
+				"SPRITE": {
+					"type": "STRING",
+					"menu": "sprites"
+				},
+				"KEY": {
+					"type": "STRING",
+					"defaultValue": "Hanako"
+				},
+				"EVENT": {
+					"type": "STRING",
+					"menu": "events"
+				},
+				"DATA": {
+					"type": "STRING",
+					"defaultValue": ""
+				}
+			}
+		},
+		{
 			"opcode": "whenAddressed",
 			"blockType": "EVENT",
 			"text": "when I receive [EVENT] directly",
@@ -320,6 +398,9 @@ var block_definitions_default = {
 	}
 };
 // src/api.ts
+function supportsCloneKeys(service) {
+	return typeof service.resolveSprite === "function" && typeof service.spriteNames === "function";
+}
 var success = (value) => ({
 	ok: true,
 	value
@@ -336,7 +417,7 @@ function symbols(vm) {
 }
 function events(vm) {
 	const service = Reflect.get(vm, eventsKey);
-	if (service?.version === 1 && service.capabilities().targeted) return service;
+	if (service?.version === 1 && service.capabilities?.()?.targeted) return service;
 }
 var Delivery = class {
 	constructor(vm, opcode) {
@@ -345,9 +426,15 @@ var Delivery = class {
 		this.hats = /* @__PURE__ */ new Map();
 		this.running = /* @__PURE__ */ new Map();
 		this.changes = /* @__PURE__ */ new WeakMap();
-		this.launchable = false;
 		this.dirty = true;
 		this.indexed = /* @__PURE__ */ new WeakMap();
+	}
+	ready() {
+		const service = events(this.vm);
+		if (typeof service?.attachContext === "function" && typeof service.forTarget === "function" && this.vm.threads && typeof this.vm.getThreadExecutionPort?.()?.startScript === "function") return service;
+	}
+	available() {
+		return !!this.ready();
 	}
 	async launch(registry, target, id, event, clone) {
 		const engine = this.vm.getThreadExecutionPort?.();
@@ -398,10 +485,9 @@ var Delivery = class {
 		const currentIndex = this.indexed.get(target);
 		if (!force && currentIndex && currentIndex.port === port && currentIndex.blocks === target.blocks) return;
 		this.indexed.delete(target);
-		let complete = true;
 		const registrations = this.hats.get(target) ?? /* @__PURE__ */ new Map();
 		const seen = /* @__PURE__ */ new Set();
-		if (port && service?.attachContext && this.vm.threads && this.vm.getThreadExecutionPort && target.blocks?.getScripts) for (const id of target.blocks.getScripts()) {
+		if (port && service && target.blocks?.getScripts) for (const id of target.blocks.getScripts()) {
 			const block = target.blocks.getBlock(id);
 			if (block?.opcode !== this.opcode("whenAddressed")) continue;
 			const value = block.fields?.EVENT?.value;
@@ -420,14 +506,13 @@ var Delivery = class {
 				value,
 				remove: result.value
 			});
-			else complete = false;
 		}
 		for (const [id, registration] of registrations) {
 			if (seen.has(id)) continue;
 			registration.remove();
 			registrations.delete(id);
 		}
-		if (complete && port && this.vm.threads && this.vm.getThreadExecutionPort) this.indexed.set(target, {
+		if (port) this.indexed.set(target, {
 			port,
 			blocks: target.blocks
 		});
@@ -456,11 +541,9 @@ var Delivery = class {
 				use: "event"
 			});
 		}
-		const service = events(this.vm);
+		const service = this.ready();
 		const entries = registry.sync();
-		const launchable = !!this.vm.threads && !!this.vm.getThreadExecutionPort;
-		if (this.provider !== service || this.dirty || launchable !== this.launchable) {
-			this.launchable = launchable;
+		if (this.provider !== service || this.dirty || !service && this.hats.size) {
 			this.provider = service;
 			this.dirty = false;
 			if (service || this.hats.size) for (const { target } of entries) this.index(registry, target, service, true);
@@ -475,9 +558,10 @@ var Delivery = class {
 		const entry = registry.entry(ref);
 		if (!entry) return error("STALE_REF");
 		try {
-			const service = events(this.vm);
-			if (!service) return error("UNAVAILABLE");
+			const service = this.ready();
+			if (service !== this.provider) registry.unindexed.add(entry.target);
 			this.index(registry, entry.target, service);
+			if (!service) return error("UNAVAILABLE");
 			const result = await service.forTarget(caller).deliverTo(entry.target, event, data);
 			if (!registry.entry(ref)) return error("STALE_REF");
 			return result.ok ? success(result.value.accepted) : result;
@@ -658,6 +742,9 @@ var Registry = class {
 	self(target) {
 		this.sync();
 		return this.byTarget.get(target)?.ref ?? null;
+	}
+	get keysAvailable() {
+		return this.incremental && !this.closed;
 	}
 	registerKey(target, input) {
 		if (!this.incremental) return error("UNAVAILABLE");
@@ -866,6 +953,11 @@ function installClones(vm, options = {}) {
 		}
 		const port = {
 			self: () => live() ? registry.self(target) : null,
+			resolveSprite: (name) => live() ? registry.resolveSprite(name) : error("NO_TARGET"),
+			async sendToKey(sprite, key, event, data) {
+				const ref = port.getByKey(sprite, key);
+				return ref.ok ? port.sendTo(ref.value, event, data) : ref;
+			},
 			registerKey: (key) => live() ? registry.registerKey(target, key) : error("NO_TARGET"),
 			unregisterKey: () => live() ? registry.unregisterKey(target) : error("NO_TARGET"),
 			getByKey: (sprite, key) => live() ? registry.getByKey(sprite, key) : error("NO_TARGET"),
@@ -957,6 +1049,10 @@ function installClones(vm, options = {}) {
 		version: 1,
 		forTarget,
 		reset,
+		capabilities: () => ({
+			keys: !disposed && registry.keysAvailable,
+			targeted: !disposed && delivery.available()
+		}),
 		spriteNames: () => disposed ? [] : registry.spriteNames(),
 		resolveSprite: (name) => disposed ? error("UNAVAILABLE") : registry.resolveSprite(name),
 		snapshotFor: (thread) => delivery.changes.get(thread),
@@ -1057,9 +1153,14 @@ var ClonesExtension = class {
 				text: japanese ? block.ja : this.scratch.translate(block.text),
 				arguments: Object.fromEntries(Object.entries(block.arguments).map(([key, arg]) => [key, {
 					...arg,
-					type: this.scratch.ArgumentType.STRING
+					type: this.scratch.ArgumentType.STRING,
+					...japanese && key === "KEY" ? { defaultValue: "花子" } : {}
 				}])),
-				...block.opcode === "whenChanged" ? { filter: ["stage"] } : block.opcode === "whenAddressed" ? { filter: ["sprite"] } : {},
+				...block.opcode === "whenChanged" ? { filter: ["stage"] } : [
+					"whenAddressed",
+					"registerKey",
+					"unregisterKey"
+				].includes(block.opcode) ? { filter: ["sprite"] } : {},
 				...block.blockType === "EVENT" ? {
 					isEdgeActivated: false,
 					shouldRestartExistingThreads: false
@@ -1132,6 +1233,30 @@ var ClonesExtension = class {
 	self(_, util) {
 		const port = this.port(util);
 		return this.result(util.thread, port && success(port.self() ?? ""));
+	}
+	registerKey(args, util) {
+		this.result(util.thread, this.port(util)?.registerKey?.(String(args.KEY ?? "")));
+	}
+	unregisterKey(_, util) {
+		this.result(util.thread, this.port(util)?.unregisterKey?.());
+	}
+	keySprite(args) {
+		const name = String(args.SPRITE);
+		if (this.service && supportsCloneKeys(this.service)) return this.service.resolveSprite(name);
+		return this.api?.resolveSprite?.(name);
+	}
+	getByKey(args, util) {
+		const sprite = this.keySprite(args);
+		return this.result(util.thread, sprite?.ok ? this.port(util)?.getByKey?.(sprite.value, String(args.KEY ?? "")) : sprite);
+	}
+	hasKey(args, util) {
+		const sprite = this.keySprite(args);
+		return this.result(util.thread, sprite?.ok ? this.port(util)?.hasKey?.(sprite.value, String(args.KEY ?? "")) : sprite) === true;
+	}
+	async sendToKey(args, util) {
+		const { thread } = util;
+		const sprite = this.keySprite(args);
+		this.result(thread, sprite?.ok ? await this.port(util)?.sendToKey?.(sprite.value, String(args.KEY ?? ""), args.EVENT, args.DATA) : sprite);
 	}
 	nameSelf(args, util) {
 		this.result(util.thread, this.port(util)?.nameSelf(String(args.NAME)));

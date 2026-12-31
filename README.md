@@ -4,20 +4,20 @@
 
 English | [日本語](README.ja.md)
 
-Find a clone by name and send an event to that clone alone. The standalone extension `dist/turbowarp-clones.js` needs access to the VM and runs unsandboxed. The development ID is `kubohiroyaactors`. The [21 block definitions](src/block-definitions.json) and [host API](src/api.ts) are provisional.
+Find a clone by a registered key and send an event to that clone alone. The standalone extension `dist/turbowarp-clones.js` needs access to the VM and runs unsandboxed. The development ID is `kubohiroyaactors`. The [26 block definitions](src/block-definitions.json) and [host API](src/api.ts) are provisional.
 
-Formerly TurboWarp Actors. The extension ID and opcodes are unchanged. The legacy `installActors` and current `installClones` return the same service. The name blocks still use `actorName`. The host can also [register an explicit key](https://github.com/kubohiroya/turbowarp-clones/issues/6) independently of variables. Key blocks are [planned separately](https://github.com/kubohiroya/turbowarp-clones/issues/7).
+Formerly TurboWarp Actors. Existing IDs and opcodes are unchanged. The legacy `installActors` and current `installClones` return the same service. The name blocks still use `actorName`. The [five key blocks](https://github.com/kubohiroya/turbowarp-clones/issues/7) work independently of variables.
 
 ## Example project
 
-1. Create a sprite-only variable named `actorName` on Villager. Create three clones and run **set my clone name to** with a different name in each. Use empty text to clear a name. Direct edits are visible on the next lookup.
+1. Make three clones of Villager. On each clone, run **register [Hanako] as my clone key** with a distinct key, such as Hanako, Taro or Jiro.
 2. In Named Values, create a global symbol called Arrival for event use. On Villager, connect **when I receive [Arrival] directly** to a say block that reads **direct event data**.
-3. On the stage, use **reference to [Hanako] in [Villager]** and send Arrival with “Welcome” to that reference. Only Hanako says “Welcome”. Direct delivery skips ordinary event hats and broadcasts.
+3. On the stage, check **does [Villager] have key [Hanako]?** and **send [Arrival] with data [Welcome] to [Villager] with key [Hanako]**. Only Hanako says “Welcome”. A reference from **clone of [Villager] with key [Hanako]** stays valid for that live clone after **release my clone key**.
 4. Inspect the x coordinate of **current reference** inside **for each clone of [Villager]**. The loop runs on the caller in creation order, includes unnamed clones and skips removed ones. New clones join the next loop. On the stage, the change hat exposes the last snapshot through **changed clone's [name]** and other properties at the next step. Clones created and removed within one step are silent.
 
 ## Host integration
 
-This example connects a fresh VM once, using Named Values 0.6.0 and an Events build with targeted delivery. Read direct payloads with **direct event data**. Named Values keeps its own `@event` for native events. Reuse existing services on a configured host. Importing the module does not register blocks. Call `notify(util.target, 'Villager', 'Hanako', symbolId)` with the executing target and the event symbol's ID. The display name is separate.
+This example connects a fresh VM once, using Named Values 0.7.1 and an Events build with targeted delivery. Read direct payloads with **direct event data**. Named Values keeps its own `@event` for native events. Reuse existing services on a configured host. Importing the module does not register blocks. Call `notify(util.target, 'Villager', 'Hanako', symbolId)` with the executing target and the event symbol's ID. The display name is separate.
 
 ```js
 import {createExtension as values} from '@kubohiroya/turbowarp-named-values'
@@ -33,11 +33,11 @@ export function register(scratch) {
   const clones = installClones(runtime)
 
   return {
-    async notify(caller, sprite, name, symbolId) {
+    async notify(caller, sprite, key, symbolId) {
+      const owner = clones.resolveSprite?.(sprite)
       const api = clones.forTarget(caller)
-      const match = api.find(sprite, name)
-      if (!match.ok) return match
-      return api.sendTo(match.value, {symbolId}, 'arrived')
+      if (!owner || !api.sendToKey) return {ok: false, code: 'UNAVAILABLE'}
+      return owner.ok ? api.sendToKey(owner.value, key, {symbolId}, 'arrived') : owner
     },
     dispose() {
       clones.dispose()
@@ -65,17 +65,23 @@ const source = service.forTarget(clone)
 const destination = service.resolveSprite('Villager')
 const added = source.registerKey('seat-1')
 const sender = service.forTarget(stage)
-if (added.ok && destination.ok) {
-  const ref = sender.getByKey(destination.value, 'seat-1')
-  if (ref.ok) await sender.sendTo(ref.value, {symbolId}, 'arrived')
+if (added.ok && destination.ok && sender.sendToKey) {
+  const result = await sender.sendToKey(destination.value, 'seat-1', {symbolId}, 'arrived')
+  if (!result.ok) throw Error(result.code)
 }
 ```
 
 Keys are trimmed, case sensitive and unique within one sprite. An empty key gives `INVALID_KEY`. Only a clone can register or release its own key. Registering the same key twice is safe. Choosing a free key replaces the old one. A collision returns `DUPLICATE_KEY` and preserves both mappings. `unregisterKey()` can be repeated. `hasKey({ownerId}, key)` reports false for a missing key, while `getByKey` returns `NOT_FOUND`. Neither changing the key nor editing a variable changes the reference. Clones do not inherit keys. Removal, stop all, a new run, reload and disposal invalidate the relevant mappings. Keys and references are never serialized.
 
-The first installation requires target events with an unsubscribe method, append-only additions to `runtime.targets`, and a `targetWasRemoved` notification for each deletion. `PROJECT_CHANGED` refreshes sprite names and invalidates hat indexes. Hosts without these guarantees should install with `{targetNotifications: false}` before registration. In that mode or without event support, key operations report `UNAVAILABLE`; legacy operations can reconcile the target list. Use `supportsCloneKeys(service)` to detect the new API before calling it. An older service already installed in the VM keeps its identity and returns false from this check. Missing support must not trigger a name search or broadcast.
+The first installation requires target events with an unsubscribe method, append-only additions to `runtime.targets`, and a `targetWasRemoved` notification for each deletion. `PROJECT_CHANGED` refreshes sprite names and invalidates hat indexes. Hosts without these guarantees should install with `{targetNotifications: false}` before registration. In that mode or without event support, key operations report `UNAVAILABLE`. Legacy operations can reconcile the target list. Use `supportsCloneKeys(service)` to detect the new API before calling it. A previously installed service without keys keeps its identity and returns false from this check. Missing support must not trigger a name search or broadcast.
 
 After initial indexing, key lookup uses maps and constant-time identity checks. The VM fires creation events before copying variables, so Clones indexes targets when they appear in the runtime array. Reordering or a changed slot may require rebuilding membership information. Menu edits and provider changes can invalidate receiver registrations. The existing name and predicate searches still examine the sprite's clones.
+
+## Key delivery and capabilities
+
+- `sendToKey({ownerId}, key, event, data)` looks up the key once and passes that reference to `sendTo`. It returns the number of admissions to direct hats, including zero for no match. A key change during a capacity wait keeps the original recipient. Removing it returns `STALE_REF`.
+- `service.capabilities?.()` reports key support with target notifications (`keys`) and direct Events delivery with a thread execution port (`targeted`) without registering keys or sending messages. A previous build may support only key lookup. Check for `sender.sendToKey` as well. Missing support never triggers a broadcast or a name search.
+- The module exports `eventBlockMetadata(projectOpcode?)` for static tools. It identifies the `EVENT` input on `sendTo` and `sendToKey`, and the `EVENT` field on `whenAddressed`. The `KEY` input selects the recipient.
 
 ## Build and test
 
@@ -87,7 +93,7 @@ pnpm build
 pnpm check
 ```
 
-With built sibling checkouts of `turbowarp-events` and `turbowarp-named-values`, plus the latter's test dependencies and Playwright Chromium, run `node tests/integration/run.mjs`. The headless VM exercises English and Japanese with the compiler enabled and disabled. It checks three clones, iteration, addition hats, key registration, directed delivery, invalidation of a waiting send when another clone takes the deleted clone’s key at queue capacity, and stop all. Packaged HTML and existing projects remain for [compatibility testing](https://github.com/kubohiroya/turbowarp-plus-packages/issues/447).
+With built sibling checkouts of `turbowarp-events` and `turbowarp-named-values`, plus the latter's test dependencies and Playwright Chromium, run `node tests/integration/run.mjs`. The headless VM exercises English and Japanese with the compiler enabled and disabled. It checks three clones, iteration, addition hats, all five key blocks, directed delivery, invalidation of a waiting send when another clone takes the deleted clone’s key at queue capacity, and stop all. Packaged HTML and existing projects remain for [compatibility testing](https://github.com/kubohiroya/turbowarp-plus-packages/issues/447).
 
 To roll back, call `dispose()`, remove the host wiring and restore the previous pin. Keep variables and saved blocks intact and retain a compatible build for projects that use them.
 

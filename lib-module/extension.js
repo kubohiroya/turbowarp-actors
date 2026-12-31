@@ -1,6 +1,6 @@
 import { extensionConfig } from './config.js';
 import definitions from './block-definitions.json' with { type: 'json' };
-import { error, success } from './api.js';
+import { error, success, supportsCloneKeys } from './api.js';
 import { events, symbols } from './delivery.js';
 import { scalar } from './queries.js';
 import { original, spriteName } from './registry.js';
@@ -81,9 +81,10 @@ export class ClonesExtension {
                 blockType: this.scratch.BlockType[block.blockType] ??
                     block.blockType.toLowerCase(),
                 text: japanese ? block.ja : this.scratch.translate(block.text),
-                arguments: Object.fromEntries(Object.entries(block.arguments).map(([key, arg]) => [key, { ...arg, type: this.scratch.ArgumentType.STRING }])),
+                arguments: Object.fromEntries(Object.entries(block.arguments).map(([key, arg]) => [key, { ...arg, type: this.scratch.ArgumentType.STRING,
+                        ...(japanese && key === 'KEY' ? { defaultValue: '花子' } : {}) }])),
                 ...(block.opcode === 'whenChanged' ? { filter: ['stage'] } :
-                    block.opcode === 'whenAddressed' ? { filter: ['sprite'] } : {}),
+                    ['whenAddressed', 'registerKey', 'unregisterKey'].includes(block.opcode) ? { filter: ['sprite'] } : {}),
                 ...(block.blockType === 'EVENT' ? { isEdgeActivated: false, shouldRestartExistingThreads: false } : {}),
                 ...(block.blockType === 'REPORTER' ? { disableMonitor: true } : {})
             })),
@@ -146,6 +147,34 @@ export class ClonesExtension {
     self(_, util) {
         const port = this.port(util);
         return this.result(util.thread, port && success(port.self() ?? ''));
+    }
+    registerKey(args, util) {
+        this.result(util.thread, this.port(util)?.registerKey?.(String(args.KEY ?? '')));
+    }
+    unregisterKey(_, util) {
+        this.result(util.thread, this.port(util)?.unregisterKey?.());
+    }
+    keySprite(args) {
+        const name = String(args.SPRITE);
+        if (this.service && supportsCloneKeys(this.service))
+            return this.service.resolveSprite(name);
+        return this.api?.resolveSprite?.(name);
+    }
+    getByKey(args, util) {
+        const sprite = this.keySprite(args);
+        return this.result(util.thread, sprite?.ok ?
+            this.port(util)?.getByKey?.(sprite.value, String(args.KEY ?? '')) : sprite);
+    }
+    hasKey(args, util) {
+        const sprite = this.keySprite(args);
+        return this.result(util.thread, sprite?.ok ?
+            this.port(util)?.hasKey?.(sprite.value, String(args.KEY ?? '')) : sprite) === true;
+    }
+    async sendToKey(args, util) {
+        const { thread } = util;
+        const sprite = this.keySprite(args);
+        this.result(thread, sprite?.ok ?
+            await this.port(util)?.sendToKey?.(sprite.value, String(args.KEY ?? ''), args.EVENT, args.DATA) : sprite);
     }
     nameSelf(args, util) {
         this.result(util.thread, this.port(util)?.nameSelf(String(args.NAME)));

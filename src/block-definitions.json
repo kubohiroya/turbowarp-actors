@@ -39,6 +39,61 @@
       "arguments": {}
     },
     {
+      "opcode": "registerKey",
+      "blockType": "COMMAND",
+      "text": "register [KEY] as my clone key",
+      "ja": "このクローンのキーを [KEY] として登録する",
+      "description": "Registers a unique key for this clone within its sprite.",
+      "arguments": {
+        "KEY": {
+          "type": "STRING",
+          "defaultValue": "Hanako"
+        }
+      }
+    },
+    {
+      "opcode": "unregisterKey",
+      "blockType": "COMMAND",
+      "text": "release my clone key",
+      "ja": "自分のキーを解除する",
+      "description": "Releases the current key without invalidating this clone’s reference.",
+      "arguments": {}
+    },
+    {
+      "opcode": "getByKey",
+      "blockType": "REPORTER",
+      "text": "clone of [SPRITE] with key [KEY]",
+      "ja": "[SPRITE] のキー [KEY] のクローン",
+      "description": "Returns the live clone reference registered for this sprite and key.",
+      "arguments": {
+        "SPRITE": {
+          "type": "STRING",
+          "menu": "sprites"
+        },
+        "KEY": {
+          "type": "STRING",
+          "defaultValue": "Hanako"
+        }
+      }
+    },
+    {
+      "opcode": "hasKey",
+      "blockType": "BOOLEAN",
+      "text": "does [SPRITE] have key [KEY]?",
+      "ja": "[SPRITE] にキー [KEY] がある",
+      "description": "Checks whether a clone of this sprite has registered the key.",
+      "arguments": {
+        "SPRITE": {
+          "type": "STRING",
+          "menu": "sprites"
+        },
+        "KEY": {
+          "type": "STRING",
+          "defaultValue": "Hanako"
+        }
+      }
+    },
+    {
       "opcode": "nameSelf",
       "blockType": "COMMAND",
       "text": "set my clone name to [NAME]",
@@ -207,6 +262,31 @@
           "defaultValue": ""
         },
         "REF": {
+          "type": "STRING",
+          "defaultValue": ""
+        }
+      }
+    },
+    {
+      "opcode": "sendToKey",
+      "blockType": "COMMAND",
+      "text": "send [EVENT] with data [DATA] to [SPRITE] with key [KEY]",
+      "ja": "[SPRITE] のキー [KEY] に [EVENT] をデータ [DATA] とともに送る",
+      "description": "Resolves the key once and sends only to the addressed clone.",
+      "arguments": {
+        "SPRITE": {
+          "type": "STRING",
+          "menu": "sprites"
+        },
+        "KEY": {
+          "type": "STRING",
+          "defaultValue": "Hanako"
+        },
+        "EVENT": {
+          "type": "STRING",
+          "menu": "events"
+        },
+        "DATA": {
           "type": "STRING",
           "defaultValue": ""
         }

@@ -16,7 +16,8 @@ export function installClones(vm: CloneVM, options: CloneOptions = {}): CloneSer
   const incremental = !!(vm.on && (vm.off || vm.removeListener)) && options.targetNotifications !== false;
   let registry = new Registry(vm, incremental, remove);
   let pending: Parameters<Listener>[] = [];
-  type Port = ReturnType<KeyedCloneService['forTarget']>;
+  type KeyPort = ReturnType<KeyedCloneService['forTarget']>;
+  type Port = KeyPort & Required<Pick<KeyPort, 'sendToKey' | 'resolveSprite'>>;
   const ports = new Map<CloneTarget, Port>();
   const listeners = new Set<Listener>();
   let disposed = false;
@@ -47,6 +48,12 @@ export function installClones(vm: CloneVM, options: CloneOptions = {}): CloneSer
 
     const port: Port = {
       self: () => live() ? registry.self(target) : null,
+      resolveSprite: name => live() ? registry.resolveSprite(name) : error('NO_TARGET'),
+      async sendToKey(sprite, key, event, data) {
+        // Pin the reference before an admission wait can allow a key reassignment.
+        const ref = port.getByKey(sprite, key);
+        return ref.ok ? port.sendTo(ref.value, event, data) : ref;
+      },
       registerKey: key => live() ? registry.registerKey(target, key) : error('NO_TARGET'),
       unregisterKey: () => live() ? registry.unregisterKey(target) : error('NO_TARGET'),
       getByKey: (sprite, key) => live() ? registry.getByKey(sprite, key) : error('NO_TARGET'),
@@ -130,6 +137,7 @@ export function installClones(vm: CloneVM, options: CloneOptions = {}): CloneSer
 
   const service: KeyedCloneService = {
     version: 1, forTarget, reset,
+    capabilities: () => ({keys: !disposed && registry.keysAvailable, targeted: !disposed && delivery.available()}),
     spriteNames: () => disposed ? [] : registry.spriteNames(),
     resolveSprite: name => disposed ? error('UNAVAILABLE') : registry.resolveSprite(name),
     snapshotFor: thread => delivery.changes.get(thread),

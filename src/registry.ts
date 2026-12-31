@@ -172,6 +172,10 @@ export class Registry {
     return this.byTarget.get(target)?.ref ?? null;
   }
 
+  get keysAvailable() {
+    return this.incremental && !this.closed;
+  }
+
   registerKey(target: CloneTarget, input: string) {
     if (!this.incremental) return error('UNAVAILABLE');
     const entry = this.byTarget.get(target);

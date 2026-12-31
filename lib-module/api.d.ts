@@ -23,6 +23,8 @@ export interface CloneKeys<SpriteRef> {
     hasKey(sprite: SpriteRef, key: string): Result<boolean>;
 }
 export interface Clones<VariableRef = unknown, Value = unknown, SpriteRef = unknown, FunctionRef = unknown, EventSymbol = unknown> extends Partial<CloneKeys<SpriteRef>> {
+    resolveSprite?(name: string): Result<SpriteRef>;
+    sendToKey?(sprite: SpriteRef, key: string, event: EventSymbol, data: unknown): Promise<Result<number>>;
     self(): Ref | null;
     list(sprite: string): Result<readonly Ref[]>;
     find(sprite: string, name: string): Result<Ref>;
@@ -58,6 +60,10 @@ export type ClonePort = Clones<VariableRef, unknown, SpriteRef, string, EventRef
 export type Listener = Parameters<ClonePort['onChange']>[0];
 export interface CloneService {
     readonly version: 1;
+    capabilities?(): {
+        keys: boolean;
+        targeted: boolean;
+    };
     forTarget(target: CloneTarget): ClonePort;
     spriteNames?(): readonly string[];
     resolveSprite?(name: string): Result<SpriteRef>;
@@ -65,7 +71,7 @@ export interface CloneService {
     reset(): void;
     dispose(): void;
 }
-export type KeyedCloneService = Omit<Required<CloneService>, 'forTarget'> & {
+export type KeyedCloneService = Omit<CloneService, 'forTarget'> & Required<Pick<CloneService, 'spriteNames' | 'resolveSprite'>> & {
     forTarget(target: CloneTarget): ClonePort & CloneKeys<SpriteRef>;
 };
 export declare function supportsCloneKeys(service: CloneService): service is KeyedCloneService;

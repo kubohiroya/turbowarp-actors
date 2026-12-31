@@ -76,6 +76,36 @@
       ]
     },
     {
+      "opcode": "getByKey",
+      "blockType": "REPORTER",
+      "arguments": [
+        {
+          "id": "KEY",
+          "type": "STRING"
+        },
+        {
+          "id": "SPRITE",
+          "type": "STRING",
+          "menu": "sprites"
+        }
+      ]
+    },
+    {
+      "opcode": "hasKey",
+      "blockType": "BOOLEAN",
+      "arguments": [
+        {
+          "id": "KEY",
+          "type": "STRING"
+        },
+        {
+          "id": "SPRITE",
+          "type": "STRING",
+          "menu": "sprites"
+        }
+      ]
+    },
+    {
       "opcode": "hasProvider",
       "blockType": "BOOLEAN",
       "arguments": []
@@ -161,6 +191,16 @@
       ]
     },
     {
+      "opcode": "registerKey",
+      "blockType": "COMMAND",
+      "arguments": [
+        {
+          "id": "KEY",
+          "type": "STRING"
+        }
+      ]
+    },
+    {
       "opcode": "self",
       "blockType": "REPORTER",
       "arguments": []
@@ -183,6 +223,35 @@
           "type": "STRING"
         }
       ]
+    },
+    {
+      "opcode": "sendToKey",
+      "blockType": "COMMAND",
+      "arguments": [
+        {
+          "id": "DATA",
+          "type": "STRING"
+        },
+        {
+          "id": "EVENT",
+          "type": "STRING",
+          "menu": "events"
+        },
+        {
+          "id": "KEY",
+          "type": "STRING"
+        },
+        {
+          "id": "SPRITE",
+          "type": "STRING",
+          "menu": "sprites"
+        }
+      ]
+    },
+    {
+      "opcode": "unregisterKey",
+      "blockType": "COMMAND",
+      "arguments": []
     },
     {
       "opcode": "valid",

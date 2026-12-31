@@ -14,10 +14,22 @@ const set = (parent, next, name, source) => block('data_setvariableto', parent, 
   {VALUE: [3, source, [10, '']]}, {VARIABLE: [name, name]});
 const add = (parent, next, name) => block('data_changevariableby', parent, next,
   {VALUE: [1, [4, '1']]}, {VARIABLE: [name, name]});
+const text = value => [1, [10, value]];
+const address = () => ({SPRITE: text('Villager'), KEY: text('Hanako')});
 const stage = {
   ...common, isStage: true, name: 'Stage', layerOrder: 0, tempo: 60, videoTransparency: 50, videoState: 'off',
-  variables: {changes: ['changes', 0], iterations: ['iterations', 0], last: ['last', '']},
+  variables: {changes: ['changes', 0], iterations: ['iterations', 0], last: ['last', ''],
+    found: ['found', ''], present: ['present', ''], failure: ['failure', '']},
   blocks: {
+    lookup: set(null, 'exists', 'found', 'get'),
+    get: block(id + '_getByKey', 'lookup', null, address()),
+    exists: set('lookup', 'sendKey', 'present', 'has'),
+    has: block(id + '_hasKey', 'exists', null, address()),
+    sendKey: block(id + '_sendToKey', 'exists', 'readError', {
+      ...address(), EVENT: text('hit:Hit'), DATA: text('by key')
+    }),
+    readError: set('sendKey', null, 'failure', 'error'),
+    error: block(id + '_lastError', 'readError', null),
     watch: block(id + '_whenChanged', null, 'inc', {}, {SPRITE: ['Villager', null], KIND: ['added', null]}),
     inc: add('watch', null, 'changes'),
     run: block('event_whenflagclicked', null, 'pause'),
@@ -32,10 +44,13 @@ const stage = {
 const sprite = {
   ...common, name: 'Villager', isStage: false, visible: true, layerOrder: 1, x: 0, y: 0,
   size: 100, direction: 90, draggable: false, rotationStyle: 'all around',
-  variables: {actor: ['actorName', ''], inbox: ['inbox', '']},
+  variables: {actor: ['actorName', ''], inbox: ['inbox', ''], hits: ['hits', 0]},
   blocks: {
+    register: block(id + '_registerKey', null, null, {KEY: text('Hanako')}),
+    unregister: block(id + '_unregisterKey', null, null),
     direct: block(id + '_whenAddressed', null, 'receive', {}, {EVENT: ['hit:Hit', null]}),
-    receive: set('direct', null, 'inbox', 'payload'),
+    receive: set('direct', 'countHit', 'inbox', 'payload'),
+    countHit: add('receive', null, 'hits'),
     payload: block(id + '_eventData', 'receive', null)
   }
 };
@@ -80,19 +95,41 @@ globalThis.exercise = async (language, compiled) => {
   let leak = false;
   events.forTarget(clones[1]).receive({symbolId: 'hit'}, 'normal', () => { leak = true; });
   const delivery = await api.sendTo(ref, {symbolId: 'hit'}, 'arrived');
-  for (let i = 0; i < 15; ++i) {
-    runtime._step();
-    await Promise.resolve();
-  }
+  const advance = async () => {
+    for (let i = 0; i < 15; ++i) {
+      runtime._step();
+      await Promise.resolve();
+    }
+  };
+  await advance();
   const inbox = clones.map(c => c.variables.inbox.value);
   const {iterations, changes, last} = backdrop.variables;
   const added = changes.value;
+  // Run actual project blocks in the VM. The old name must not act as a fallback key.
+  const engine = runtime.getThreadExecutionPort();
+  const run = async (top, target) => {
+    const thread = engine.startScript(top, target);
+    if (!!thread.isCompiled !== compiled) throw Error('Unexpected execution mode: ' + top);
+    await advance();
+  };
+  const lookup = async () => {
+    await run('lookup', backdrop);
+    const {found, present, failure} = backdrop.variables;
+    return {found: found.value === ref ? 'same' : found.value, present: present.value, error: failure.value};
+  };
+  await run('register', clones[1]);
+  const registeredKey = await lookup();
+  await run('unregister', clones[1]);
+  const missingKey = await lookup();
+  const received = [owner, ...clones].map(t => [t.variables.hits.value, t.variables.inbox.value]);
+  const rekeyed = cloneService.forTarget(clones[1]).registerKey('seat-1');
+  if (!rekeyed.ok) throw Error(rekeyed.code);
   // Saturate one active receiver plus 32 queued messages, then replace its clone.
   for (let index = 0; index < 33; ++index) {
     const result = await api.sendTo(ref, {symbolId: 'hit'}, 'old ' + index);
     if (!result.ok || result.value !== 1) throw Error(JSON.stringify(result));
   }
-  const waiting = api.sendTo(ref, {symbolId: 'hit'}, 'too late');
+  const waiting = api.sendToKey(spriteRef, 'seat-1', {symbolId: 'hit'}, 'too late');
   runtime.disposeTarget(clones[1]);
   const released = api.hasKey(spriteRef, 'seat-1');
   const replacement = owner.makeClone();
@@ -123,10 +160,14 @@ globalThis.exercise = async (language, compiled) => {
     runtime._step();
     restored = {accepted: direct.value.accepted, payload: replacement.variables.inbox.value};
   }
+  // Removing the provider must not turn a targeted event into a broadcast.
+  events.dispose();
+  const unavailable = await api.sendToKey(spriteRef, 'seat-1', {symbolId: 'hit'}, 'offline');
   runtime.stopAll();
   const nextRun = cloneService.forTarget(backdrop);
   const stale = !nextRun.valid(fresh);
   const cleared = nextRun.hasKey(spriteRef, 'seat-1');
-  return {count, delivery, inbox, iterations: iterations.value, changes: added, last: last.value,
+  return {count, delivery, inbox, registeredKey, missingKey, received, unavailable,
+    iterations: iterations.value, changes: added, last: last.value,
     sameClone, released, rebound, restored, cleared, stale, leak, blocked, reused, leakedPayload, port: !!runtime.getThreadExecutionPort};
 };

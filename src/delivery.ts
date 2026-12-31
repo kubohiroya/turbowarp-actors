@@ -32,7 +32,7 @@ export function symbols(vm: CloneVM): Symbols | undefined {
 
 export function events(vm: CloneVM): Events | undefined {
   const service: Events | undefined = Reflect.get(vm, eventsKey);
-  if (service?.version === 1 && service.capabilities().targeted) return service;
+  if (service?.version === 1 && service.capabilities?.()?.targeted) return service;
 }
 
 export class Delivery {
@@ -43,11 +43,20 @@ export class Delivery {
   private provider: Events | undefined;
   private epoch: number | undefined;
   private stopWatching: (() => void) | undefined;
-  private launchable = false;
   private dirty = true;
   private indexed = new WeakMap<CloneTarget, {port: TargetEvents; blocks: CloneTarget['blocks']}>();
 
   constructor(private readonly vm: CloneVM, private readonly opcode: (key: string) => string) {}
+
+  private ready() {
+    const service = events(this.vm);
+    if (typeof service?.attachContext === 'function' && typeof service.forTarget === 'function' && this.vm.threads &&
+        typeof this.vm.getThreadExecutionPort?.()?.startScript === 'function') return service;
+  }
+
+  available() {
+    return !!this.ready();
+  }
 
   private async launch(registry: Registry, target: CloneTarget, id: string, event?: {service: Events; context: Context}, clone?: Clone) {
     const engine = this.vm.getThreadExecutionPort?.();
@@ -103,10 +112,9 @@ export class Delivery {
     const currentIndex = this.indexed.get(target);
     if (!force && currentIndex && currentIndex.port === port && currentIndex.blocks === target.blocks) return;
     this.indexed.delete(target);
-    let complete = true;
     const registrations = this.hats.get(target) ?? new Map<string, Registration>();
     const seen = new Set<string>();
-    if (port && service?.attachContext && this.vm.threads && this.vm.getThreadExecutionPort && target.blocks?.getScripts) {
+    if (port && service && target.blocks?.getScripts) {
       for (const id of target.blocks.getScripts()) {
         const block = target.blocks.getBlock(id);
         if (block?.opcode !== this.opcode('whenAddressed')) continue;
@@ -120,7 +128,6 @@ export class Delivery {
         const result = port.receive(value, id, context =>
           this.launch(registry, target, id, {service, context}), {targeted: true});
         if (result.ok) registrations.set(id, {port, value, remove: result.value});
-        else complete = false;
       }
     }
     for (const [id, registration] of registrations) {
@@ -128,7 +135,8 @@ export class Delivery {
       registration.remove();
       registrations.delete(id);
     }
-    if (complete && port && this.vm.threads && this.vm.getThreadExecutionPort) this.indexed.set(target, {port, blocks: target.blocks});
+    // An unresolved event is retried on symbol/project changes, never by scanning on every send.
+    if (port) this.indexed.set(target, {port, blocks: target.blocks});
     if (registrations.size) this.hats.set(target, registrations);
     else this.hats.delete(target);
   }
@@ -148,11 +156,9 @@ export class Delivery {
       provider?.registerMenu?.({opcode: this.opcode('whenAddressed'), field: 'EVENT', use: 'event'});
       provider?.registerMenu?.({opcode: this.opcode('menu_events'), field: 'events', use: 'event'});
     }
-    const service = events(this.vm);
+    const service = this.ready();
     const entries = registry.sync();
-    const launchable = !!this.vm.threads && !!this.vm.getThreadExecutionPort;
-    if (this.provider !== service || this.dirty || launchable !== this.launchable) {
-      this.launchable = launchable;
+    if (this.provider !== service || this.dirty || (!service && this.hats.size)) {
       this.provider = service;
       this.dirty = false;
       if (service || this.hats.size) {
@@ -174,9 +180,11 @@ export class Delivery {
     const entry = registry.entry(ref);
     if (!entry) return error('STALE_REF');
     try {
-      const service = events(this.vm);
-      if (!service) return error('UNAVAILABLE');
+      const service = this.ready();
+      // A different provider (even a missing one) may be transient within this tick.
+      if (service !== this.provider) registry.unindexed.add(entry.target);
       this.index(registry, entry.target, service);
+      if (!service) return error('UNAVAILABLE');
       const result = await service.forTarget(caller).deliverTo(entry.target, event, data);
       if (!registry.entry(ref)) return error('STALE_REF');
       return result.ok ? success(result.value.accepted) : result;

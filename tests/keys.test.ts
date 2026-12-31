@@ -1,5 +1,6 @@
 import {EventEmitter} from 'node:events';
 import {describe, expect, it, vi} from 'vitest';
+import {Registry} from '../src/registry.js';
 import {CLONES_PORT, installClones, supportsCloneKeys, type CloneTarget, type CloneVM, type Result} from '../src/bundle-module.js';
 
 const value = <T>(r: Result<T>) => {
@@ -157,6 +158,7 @@ describe('clone keys', () => {
     expect(api.getByKey(sprite, 'A')).toMatchObject({code: 'UNAVAILABLE'});
     const legacy = install({targets: vm.targets}).forTarget(stage);
     expect(legacy.hasKey(sprite, 'unknown')).toMatchObject({code: 'UNAVAILABLE'});
+    expect(installClones(vm).capabilities?.()?.keys).toBe(false);
     expect(value(legacy.list('Enemy'))).toHaveLength(2);
   });
 
@@ -208,6 +210,116 @@ describe('clone keys', () => {
     expect(remove).toHaveBeenCalledTimes(2);
   });
 
+  it.each(['rename', 'delete', 'stop'])('pins a pending send across key reuse and %s', async change => {
+    const {vm, service, stage, api, a, b} = project();
+    let admit!: () => void;
+    const pending = new Promise(resolve => { admit = () => resolve({ok: true, value: {accepted: 2}}); });
+    const deliverTo = vi.fn(() => pending);
+    const send = vi.fn();
+    Reflect.set(vm, Symbol.for('@kubohiroya/turbowarp-events/events/v1'), {
+      version: 1, capabilities: () => ({targeted: true}), attachContext: vi.fn(),
+      forTarget: () => ({deliverTo, send})
+    });
+    const first = service.forTarget(a);
+    value(first.registerKey('seat'));
+    const lookup = vi.spyOn(Registry.prototype, 'getByKey');
+    try {
+      const event = {symbolId: 'hit'};
+      const payload = {n: 1};
+      const result = api.sendToKey!(sprite, 'seat', event, payload);
+      expect(deliverTo).toHaveBeenCalledWith(a, event, payload);
+      if (change === 'delete') {
+        vm.targets = vm.targets.filter(target => target !== a);
+        vm.emit('targetWasRemoved', a);
+      } else if (change === 'stop') vm.emit('PROJECT_STOP_ALL');
+      else value(first.registerKey('other'));
+      value(service.forTarget(b).registerKey('seat'));
+      admit();
+      expect(await result).toEqual(change === 'rename' ? {ok: true, value: 2}
+        : {ok: false, code: change === 'delete' ? 'STALE_REF' : 'CANCELLED'});
+      expect(lookup).toHaveBeenCalledOnce();
+      expect(deliverTo).toHaveBeenCalledOnce();
+      expect(send).not.toHaveBeenCalled();
+      expect(value(service.forTarget(stage).getByKey(sprite, 'seat'))).toBe(service.forTarget(b).self());
+    } finally {
+      lookup.mockRestore();
+    }
+  });
+
+  it('restores the receiver after temporary port loss within a single VM tick', async () => {
+    const {vm, service, api, a, step} = project();
+    value(service.forTarget(a).registerKey('seat'));
+    const remove = vi.fn();
+    const receive = vi.fn(() => ({ok: true, value: remove}));
+    const deliverTo = vi.fn();
+    const port = {receive, deliverTo};
+    a.blocks = {
+      getScripts: () => ['direct'],
+      getBlock: () => ({opcode: 'kubohiroyaactors_whenAddressed', fields: {EVENT: {value: 'hit'}}})
+    };
+    Reflect.set(vm, Symbol.for('@kubohiroya/turbowarp-events/events/v1'), {
+      version: 1, capabilities: () => ({targeted: true}), attachContext: vi.fn(), forTarget: () => port
+    });
+    step();
+    const engine = vm.getThreadExecutionPort;
+    Reflect.set(vm, 'getThreadExecutionPort', () => undefined);
+    expect(await api.sendToKey!(sprite, 'seat', 'hit', 1)).toEqual({ok: false, code: 'UNAVAILABLE'});
+    expect(remove).toHaveBeenCalledOnce();
+    vm.getThreadExecutionPort = engine;
+    step();
+    expect(receive).toHaveBeenCalledTimes(2);
+    expect(deliverTo).not.toHaveBeenCalled();
+  });
+
+  it('refreshes only direct hats on edits and distinguishes zero matches from missing support', async () => {
+    const {vm, service, api, a, step} = project();
+    value(service.forTarget(a).registerKey('seat'));
+    const send = () => api.sendToKey!(sprite, 'seat', 'hit', 1);
+    expect(service.capabilities?.()).toEqual({keys: true, targeted: false});
+    expect(await send()).toEqual({ok: false, code: 'UNAVAILABLE'});
+    let event = 'hit';
+    const getScripts = vi.fn(() => event ? ['normal', 'direct'] : []);
+    a.blocks = {getScripts, getBlock: id => ({
+      opcode: id === 'direct' ? 'kubohiroyaactors_whenAddressed' : 'event_whenbroadcastreceived',
+      fields: {EVENT: {value: event}}
+    })};
+    const remove = vi.fn();
+    const receive = vi.fn((value: string) => value === 'unknown'
+      ? {ok: false, code: 'NOT_FOUND'} : {ok: true, value: remove});
+    const deliverTo = vi.fn(async () => ({ok: true, value: {accepted: 0}}));
+    const port = {receive, deliverTo};
+    Reflect.set(vm, Symbol.for('@kubohiroya/turbowarp-events/events/v1'), {
+      version: 1, capabilities: () => ({targeted: true}), attachContext: vi.fn(), forTarget: () => port
+    });
+    expect(service.capabilities?.()).toEqual({keys: true, targeted: true});
+    expect(getScripts).not.toHaveBeenCalled();
+    step();
+    expect(receive).toHaveBeenCalledExactlyOnceWith('hit', 'direct', expect.any(Function), {targeted: true});
+    const engine = vm.getThreadExecutionPort;
+    Reflect.set(vm, 'getThreadExecutionPort', () => undefined);
+    expect(service.capabilities?.()?.targeted).toBe(false);
+    step();
+    expect(remove).toHaveBeenCalledOnce();
+    expect(await send()).toEqual({ok: false, code: 'UNAVAILABLE'});
+    expect(deliverTo).not.toHaveBeenCalled();
+    vm.getThreadExecutionPort = engine;
+    expect(value(await send())).toBe(0);
+    expect(receive).toHaveBeenCalledTimes(2);
+    step();
+    for (const next of ['other', '', 'unknown', 'hit']) {
+      event = next;
+      getScripts.mockClear();
+      vm.emit('PROJECT_CHANGED');
+      for (let i = 0; i < 3; ++i) expect(value(await send())).toBe(0);
+      expect(getScripts).toHaveBeenCalledOnce();
+    }
+    expect(receive.mock.calls.map(([name]) => name)).toEqual(['hit', 'hit', 'other', 'unknown', 'hit']);
+    expect(remove).toHaveBeenCalledTimes(3);
+    service.dispose();
+    expect(service.capabilities?.()).toEqual({keys: false, targeted: false});
+    expect(remove).toHaveBeenCalledTimes(4);
+  });
+
   it.each([10, 1000])('avoids target scans, name reads and hat scans after setup with %i clones', async size => {
     const {api, vm, service, a, step} = project(size);
     const getScripts = vi.fn(() => ['direct']);
@@ -235,6 +347,9 @@ describe('clone keys', () => {
     for (let i = 0; i < 5; i++) step();
     expect(reads).toBe(0);
     expect(value(service.resolveSprite('Enemy'))).toEqual(sprite);
+    expect(value(await api.sendToKey!(sprite, 'hit', 'hit', 'data'))).toBe(1);
+    expect(reads).toBeLessThanOrEqual(10);
+    reads = 0;
     const ref = value(api.getByKey(sprite, 'hit'));
     expect(value(await api.sendTo(ref, 'hit', 'data'))).toBe(1);
     expect(deliverTo).toHaveBeenCalledWith(a, 'hit', 'data');

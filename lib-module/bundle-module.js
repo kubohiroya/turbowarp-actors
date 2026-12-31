@@ -2,6 +2,14 @@ import { extensionConfig } from './config.js';
 import { ClonesExtension } from './extension.js';
 export { supportsCloneKeys } from './api.js';
 export { ClonesExtension };
+/** Direct event locations, using the same schema as TurboWarp Events. */
+export function eventBlockMetadata(projectOpcode = (local) => extensionConfig.id + '_' + local) {
+    return Object.freeze(['whenAddressed', 'sendTo', 'sendToKey'].map(operation => Object.freeze({
+        operation, opcode: projectOpcode(operation), eventField: 'EVENT',
+        location: operation === 'whenAddressed' ? 'field' : 'input',
+        waitsForCompletion: false, targeted: true
+    })));
+}
 export const bundleModuleMetadata = Object.freeze({
     formatVersion: 1,
     id: extensionConfig.id,
