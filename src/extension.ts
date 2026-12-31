@@ -214,10 +214,23 @@ export class ActorsExtension implements TurboWarpExtension {
 
   async findWhere(args: Args, util: Util) {
     const {thread} = util;
-    const owner = this.vm?.targets.find(t => original(t) && spriteName(t) === String(args.SPRITE));
-    if (!owner) return this.result(thread, error('NOT_FOUND'));
-    const refs = await this.port(util)?.findWhere({ownerId: owner.id}, String(args.PREDICATE));
-    return this.result(thread, refs?.ok ? success(JSON.stringify(refs.value)) : refs);
+    const vm = this.vm;
+    const owner = vm?.targets.find(t => original(t) && spriteName(t) === String(args.SPRITE));
+    if (!vm || !owner) return this.result(thread, error('NOT_FOUND'));
+    // A stopped script need not imply stop-all or removal of its sprite.
+    const controller = new AbortController();
+    const off = vm.off ?? vm.removeListener;
+    const check = () => {
+      if (thread.isKilled || !vm.threads?.includes(thread)) controller.abort();
+    };
+    if (off && vm.threads?.includes(thread)) vm.on?.('AFTER_EXECUTE', check);
+    try {
+      const refs = await this.port(util)?.findWhere({ownerId: owner.id}, String(args.PREDICATE),
+        {signal: controller.signal});
+      return this.result(thread, refs?.ok ? success(JSON.stringify(refs.value)) : refs);
+    } finally {
+      off?.call(vm, 'AFTER_EXECUTE', check);
+    }
   }
 
   async sendTo(args: Args, util: Util) {

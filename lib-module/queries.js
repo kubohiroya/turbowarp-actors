@@ -2,6 +2,37 @@ import { error, success } from './api.js';
 import { localScalar, original } from './registry.js';
 export const variablesKey = Symbol.for('@kubohiroya/turbowarp-named-values/public-variables/v1');
 const functionsKey = Symbol.for('@kubohiroya/turbowarp-named-functions/function-calls/v1');
+// Named Functions 0.29.1 exposes the script through onThread. A later port
+// can instead own cancellation and report more precise failure codes.
+async function callPredicate(vm, functions, predicate, ref, callerId, signal) {
+    if (functions.callResult)
+        return functions.callResult(predicate, [ref], callerId, { signal });
+    if (!functions.resolve || !functions.call)
+        return error('UNAVAILABLE');
+    if (!functions.resolve(predicate, callerId))
+        return error('NOT_FOUND');
+    let active;
+    const stop = () => {
+        if (active && !active.isKilled)
+            vm._stopThread?.(active);
+        active = undefined;
+    };
+    signal.addEventListener('abort', stop, { once: true });
+    try {
+        const value = await functions.call(predicate, [ref], callerId, {
+            onThread(thread) {
+                active = thread;
+                if (signal.aborted)
+                    stop();
+            }
+        });
+        return active?.isKilled ? error('CANCELLED') : success(value);
+    }
+    finally {
+        signal.removeEventListener('abort', stop);
+        active = undefined;
+    }
+}
 export function readVariable(vm, registry, caller, ref, variable, provider) {
     const entry = registry.entry(ref);
     if (!entry)
@@ -31,7 +62,7 @@ export async function findWhere(vm, registry, caller, signal, sprite, predicate)
     if (!owner)
         return error('NOT_FOUND');
     const functions = Reflect.get(vm, functionsKey);
-    if (!functions?.callResult)
+    if (!functions?.callResult && !(functions?.resolve && functions.call))
         return error('UNAVAILABLE');
     const candidates = Array.from(registry.sync()).filter(e => e.owner === owner);
     const matches = [];
@@ -39,9 +70,10 @@ export async function findWhere(vm, registry, caller, signal, sprite, predicate)
         for (const { ref } of candidates) {
             if (!registry.entry(ref))
                 continue;
-            const result = await functions.callResult(predicate, [ref], caller.id, { signal });
-            if (signal.aborted || !vm.targets.includes(caller))
+            const result = await callPredicate(vm, functions, predicate, ref, caller.id, signal);
+            if (signal.aborted || !vm.targets.includes(caller) || Reflect.get(vm, functionsKey) !== functions) {
                 return error('CANCELLED');
+            }
             if (!registry.entry(ref))
                 continue;
             if (!result.ok)
@@ -54,6 +86,6 @@ export async function findWhere(vm, registry, caller, signal, sprite, predicate)
         return success(Object.freeze(matches.filter(ref => registry.entry(ref))));
     }
     catch {
-        return error(signal.aborted ? 'CANCELLED' : 'UNAVAILABLE');
+        return error(signal.aborted ? 'CANCELLED' : 'EXECUTION_FAILED');
     }
 }

@@ -22,7 +22,9 @@ export interface Actors<VariableRef = unknown, Value = unknown, SpriteRef = unkn
     find(sprite: string, name: string): Result<Ref>;
     read(ref: Ref): Result<Actor>;
     readVariable(ref: Ref, variable: VariableRef): Result<Value>;
-    findWhere(sprite: SpriteRef, predicate: FunctionRef): Promise<Result<readonly Ref[]>>;
+    findWhere(sprite: SpriteRef, predicate: FunctionRef, options?: {
+        signal?: AbortSignal;
+    }): Promise<Result<readonly Ref[]>>;
     nameSelf(name: string): Result<void>;
     sendTo(ref: Ref, event: EventSymbol, data: unknown): Promise<Result<number>>;
     valid(ref: Ref): boolean;

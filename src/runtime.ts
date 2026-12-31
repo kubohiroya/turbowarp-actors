@@ -22,20 +22,22 @@ export function installActors(vm: ActorVM, options: ActorOptions = {}): ActorSer
   function forTarget(target: ActorTarget): ActorPort {
     const existing = ports.get(target);
     if (existing) return existing;
-    const signal = new AbortController();
+    const lifetime = new AbortController();
     const subscriptions = new Set<Listener>();
     const live = () => !disposed && ports.get(target) === port && vm.targets.includes(target);
     // Return promptly even when a third-party provider ignores cancellation.
-    async function run<T>(operation: () => Promise<Result<T>>): Promise<Result<T>> {
+    async function run<T>(operation: (signal: AbortSignal) => Promise<Result<T>>,
+      signal?: AbortSignal): Promise<Result<T>> {
       if (!live()) return error('NO_TARGET');
-      const {signal: cancellation} = signal;
+      const cancellation = signal ? AbortSignal.any([signal, lifetime.signal]) : lifetime.signal;
+      if (cancellation.aborted) return error('CANCELLED');
       let abort: () => void;
       const stopped = new Promise<Result<T>>(resolve => {
         abort = () => resolve(error('CANCELLED'));
         cancellation.addEventListener('abort', abort, {once: true});
       });
       try {
-        return await Promise.race([stopped, operation()]);
+        return await Promise.race([stopped, operation(cancellation)]);
       } finally {
         cancellation.removeEventListener('abort', abort!);
       }
@@ -54,8 +56,8 @@ export function installActors(vm: ActorVM, options: ActorOptions = {}): ActorSer
       },
       readVariable: (ref, variable) => live()
         ? readVariable(vm, registry, target, ref, variable, options.publicVariables) : error('NO_TARGET'),
-      findWhere: (sprite, predicate) =>
-        run(() => findWhere(vm, registry, target, signal.signal, sprite, predicate)),
+      findWhere: (sprite, predicate, request) =>
+        run(signal => findWhere(vm, registry, target, signal, sprite, predicate), request?.signal),
       sendTo: (ref, event, data) => run(() => delivery.send(registry, target, ref, event, data)),
       onChange(fn) {
         const listener: Listener = (kind, actor) => { if (live()) fn(kind, actor); };
@@ -70,7 +72,7 @@ export function installActors(vm: ActorVM, options: ActorOptions = {}): ActorSer
         ports.delete(target);
         for (const listener of subscriptions) listeners.delete(listener);
         subscriptions.clear();
-        signal.abort();
+        lifetime.abort();
       }
     };
     if (!disposed && vm.targets.includes(target)) ports.set(target, port);

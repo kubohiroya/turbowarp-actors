@@ -253,3 +253,87 @@ describe('queries and blocks', () => {
     expect(vm._stopThread).toHaveBeenCalledWith(threads[0]);
   });
 });
+
+const callsKey = Symbol.for('@kubohiroya/turbowarp-named-functions/function-calls/v1');
+const sprite = {ownerId: 'owner'};
+type Invoke = (predicate: string, args: string[], targetId: string,
+  options: {onThread(thread: Thread): void}) => Promise<unknown>;
+
+describe('Named Functions 0.29.1', () => {
+  it('passes captures, the caller and each ref unchanged, and releases completed threads', async () => {
+    const {api, vm} = project();
+    const refs = value(api.list('村人'));
+    const predicate = '{"$function":"test","with":{"args":{"wanted":"花子"}}}';
+    const resolve = vi.fn(() => ({blockId: 'test'}));
+    const call = vi.fn<Invoke>(async (callee, args, caller, {onThread}) => {
+      expect(callee).toBe(predicate);
+      expect(caller).toBe('stage');
+      onThread({});
+      return args[0] === refs[1];
+    });
+    Reflect.set(vm, callsKey, {resolve, call});
+    expect(value(await api.findWhere(sprite, predicate))).toEqual([refs[1]]);
+    expect(resolve).toHaveBeenCalledWith(predicate, 'stage');
+    expect(call.mock.calls.map(([, args]) => args)).toEqual(refs.map(ref => [ref]));
+    api.dispose();
+    expect(vm._stopThread).not.toHaveBeenCalled();
+  });
+
+  it('distinguishes hidden, rejected and non-boolean calls, with no fallback after callResult', async () => {
+    const {api, vm} = project();
+    const call = vi.fn<Invoke>().mockRejectedValueOnce(Error('validation failed')).mockResolvedValue('true');
+    const resolve = vi.fn().mockReturnValueOnce(undefined).mockReturnValue({});
+    Reflect.set(vm, callsKey, {resolve, call});
+    expect(await api.findWhere(sprite, 'hidden')).toMatchObject({code: 'NOT_FOUND'});
+    expect(call).not.toHaveBeenCalled();
+    expect(await api.findWhere(sprite, 'throws')).toMatchObject({code: 'EXECUTION_FAILED'});
+    expect(await api.findWhere(sprite, 'text')).toMatchObject({code: 'NOT_BOOLEAN'});
+    Reflect.set(vm, callsKey, {resolve, call, callResult: async () => ({ok: false, code: 'OUT_OF_SCOPE'})});
+    expect(await api.findWhere(sprite, 'private')).toMatchObject({code: 'OUT_OF_SCOPE'});
+    expect(call).toHaveBeenCalledTimes(2);
+  });
+
+  it('cancels just the stopped script on a shared target and releases its observer', async () => {
+    const {scratch, vm, stage, threads, after, api} = project();
+    const ext = createExtension(scratch);
+    const caller = {isKilled: false};
+    threads.push(caller);
+    const prior = vm.listenerCount('AFTER_EXECUTE');
+    const worker = {isKilled: false};
+    const call = vi.fn<Invoke>((predicate, args, callerId, {onThread}) => {
+      if (predicate !== 'wait') return Promise.resolve(true);
+      onThread(worker);
+      return new Promise(() => {});
+    });
+    Reflect.set(vm, callsKey, {resolve: () => ({}), call});
+    const waiting = ext.findWhere({SPRITE: '村人', PREDICATE: 'wait'}, {thread: caller, target: stage});
+    const other = api.findWhere(sprite, 'other');
+    caller.isKilled = true;
+    after();
+    expect(await waiting).toBe('');
+    expect(ext.lastError({}, {thread: caller, target: stage})).toBe('CANCELLED');
+    expect(vm._stopThread).toHaveBeenCalledExactlyOnceWith(worker);
+    expect(vm.listenerCount('AFTER_EXECUTE')).toBe(prior);
+    expect(value(await other)).toHaveLength(3);
+  });
+
+  it('cancels before calling, while waiting for a delayed onThread, and when the provider changes', async () => {
+    const {vm, api} = project();
+    const call = vi.fn<Invoke>(() => new Promise(() => {}));
+    Reflect.set(vm, callsKey, {resolve: () => ({}), call});
+    const controller = new AbortController();
+    const waiting = api.findWhere(sprite, 'delayed', {signal: controller.signal});
+    controller.abort();
+    expect(await waiting).toMatchObject({code: 'CANCELLED'});
+    expect(await api.findWhere(sprite, 'delayed', {signal: controller.signal})).toMatchObject({code: 'CANCELLED'});
+    expect(call).toHaveBeenCalledTimes(1);
+    const thread = {isKilled: false};
+    call.mock.calls[0]![3].onThread(thread);
+    expect(vm._stopThread).toHaveBeenCalledExactlyOnceWith(thread);
+    call.mockResolvedValue(true);
+    const pending = api.findWhere(sprite, 'test');
+    Reflect.deleteProperty(vm, callsKey);
+    expect(await pending).toMatchObject({code: 'CANCELLED'});
+    expect(call).toHaveBeenCalledTimes(2);
+  });
+});

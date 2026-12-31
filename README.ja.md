@@ -15,7 +15,7 @@
 
 ## ホストへの接続
 
-次は新しい VM に一度だけ接続する例です。対応版の Named Values と Events を使います。すでに提供済みのサービスはホストで共有してください。import だけでは登録しません。実行中の `util.target` とシンボル ID から `notify(util.target, '村人', '花子', symbolId)` を呼びます。シンボル ID は表示名と区別してください。
+次は新しい VM に一度だけ接続する例です。Named Values 0.6.0 と個別配送対応版の Events を使います。個別配送の内容は「自分宛てのイベントの内容」で読みます。Named Values の標準イベント用の `@event` はそのままです。すでに提供済みのサービスはホストで共有してください。import だけでは登録しません。実行中の `util.target` とシンボル ID から `notify(util.target, '村人', '花子', symbolId)` を呼びます。シンボル ID は表示名と区別してください。
 
 ```js
 import {createExtension as values} from '@kubohiroya/turbowarp-named-values'
@@ -47,6 +47,7 @@ export function register(scratch) {
 
 - `installActors(runtime)` は VM ごとに同じサービスを返します。初回に `{projectOpcode, publicVariables}` を指定できます。ホストは実体を `forTarget` に渡します。ハットは Plus VM の `getThreadExecutionPort().startScript` と実行通知を使います。Events の `attachContext` で受信中のスレッドに内容を結び、終了・中断で解除します。`sendTo` は受理件数を返し、該当なしは成功で 0 です。
 - `read(ref)` は参照、スプライト名、名前、座標、向き、大きさ、表示状態の読み取り専用の写しを返します。`readVariable(ref, {ownerId, variableId})` は原本とクローンにある専用変数に限定し、公開判定と値の取得を [Named Values の予定のポート](https://github.com/kubohiroya/turbowarp-plus-packages/issues/453) に委譲します。代替ポートで検証済みです。`findWhere({ownerId}, predicate)` は Named Functions に関数名または捕捉付きの関数参照の JSON 文字列と各参照を順次渡します。真偽値だけを受け付け、ブロックは JSON の配列を返します。
+- Named Functions 0.29.1 では `resolve` と `call` を使います。呼出元から見えない関数や未定義の関数は `NOT_FOUND`、呼び出し失敗は `EXECUTION_FAILED`、真偽以外の結果は `NOT_BOOLEAN` です。`callResult` がある版はその結果コードを保持します。`findWhere({ownerId}, predicate, {signal})` で個別に中断できます。ブロック実行では呼出元スクリプトの停止時にも、処理中の条件判定を中断します。
 - 参照は同一 VM の1回の実行内でのみ有効です。停止、次の緑の旗、作品切替で待機と `onChange` 購読も破棄します。再実行時に `forTarget` で取得し直してください。購読ごとの解除関数もあります。API の失敗は `{ok:false, code}` で、例に `STALE_REF`、`NOT_FOUND`、`AMBIGUOUS`、`UNAVAILABLE` があります。ブロックは空文字または偽を返し、エラーは同じスレッドの次の成功まで「直前のアクター操作のエラー」で読めます。
 
 ## ビルドと検証

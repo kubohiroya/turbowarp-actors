@@ -15,7 +15,7 @@ Find a clone by name and send an event to that clone alone. The standalone exten
 
 ## Host integration
 
-This example connects a fresh VM once, using compatible Named Values and Events builds. Reuse existing services on a configured host. Importing the module does not register blocks. Call `notify(util.target, 'Villager', 'Hanako', symbolId)` with the executing target and the event symbol's ID. The display name is separate.
+This example connects a fresh VM once, using Named Values 0.6.0 and an Events build with targeted delivery. Read direct payloads with **direct event data**. Named Values keeps its own `@event` for native events. Reuse existing services on a configured host. Importing the module does not register blocks. Call `notify(util.target, 'Villager', 'Hanako', symbolId)` with the executing target and the event symbol's ID. The display name is separate.
 
 ```js
 import {createExtension as values} from '@kubohiroya/turbowarp-named-values'
@@ -47,6 +47,7 @@ export function register(scratch) {
 
 - `installActors(runtime)` returns the same service per VM. The first installation accepts `{projectOpcode, publicVariables}`. Pass the real target to `forTarget`. Hats use the Plus VM's `getThreadExecutionPort().startScript` and step notifications. Events attaches the receiving thread's context through `attachContext` until completion or cancellation. `sendTo` returns the number of admissions, including zero for no matching receivers.
 - `read(ref)` returns a frozen copy of the reference, sprite, name, coordinates, direction, size and visibility. `readVariable(ref, {ownerId, variableId})` requires a local scalar on the original and clone. It delegates visibility and reads to the [planned Named Values port](https://github.com/kubohiroya/turbowarp-plus-packages/issues/453), tested with a stand-in. `findWhere({ownerId}, predicate)` passes each reference in order to Named Functions using the function name or a JSON reference with captures. Only boolean results qualify. The block returns a JSON array.
+- Named Functions 0.29.1 uses `resolve` and `call`. A missing or hidden predicate returns `NOT_FOUND`, a failed call returns `EXECUTION_FAILED` and a non-boolean result returns `NOT_BOOLEAN`. Providers with `callResult` retain their specific errors. Pass `{signal}` as the third argument to `findWhere` to cancel just that query. Stopping a calling script also cancels its active predicate.
 - References belong to one run of one VM. Stop all, a new green flag or a project change cancels pending work and `onChange` subscriptions. Reacquire the port with `forTarget` on restart. Each subscription also returns its own release function. Errors are `{ok:false, code}`, including `STALE_REF`, `NOT_FOUND`, `AMBIGUOUS` and `UNAVAILABLE`. Blocks return empty text or false. **Last actor error** retains the code until the next successful operation on that thread.
 
 ## Build and test
