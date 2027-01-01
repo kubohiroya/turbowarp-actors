@@ -837,26 +837,9 @@ var Registry = class {
 };
 // src/queries.ts
 var functionsKey = Symbol.for("@kubohiroya/turbowarp-named-functions/function-calls/v1");
-async function callPredicate(vm, functions, predicate, ref, callerId, signal) {
-	if (functions.callResult) return functions.callResult(predicate, [ref], callerId, { signal });
-	if (!functions.resolve || !functions.call) return error("UNAVAILABLE");
-	if (!functions.resolve(predicate, callerId)) return error("NOT_FOUND");
-	let active;
-	const stop = () => {
-		if (active && !active.isKilled) vm._stopThread?.(active);
-		active = void 0;
-	};
-	signal.addEventListener("abort", stop, { once: true });
-	try {
-		const value = await functions.call(predicate, [ref], callerId, { onThread(thread) {
-			active = thread;
-			if (signal.aborted) stop();
-		} });
-		return active?.isKilled ? error("CANCELLED") : success(value);
-	} finally {
-		signal.removeEventListener("abort", stop);
-		active = void 0;
-	}
+async function callPredicate(vm, predicate, ref, callerId, signal) {
+	const port = Reflect.get(vm, functionsKey);
+	return port?.tryCall ? port.tryCall(predicate, [ref], callerId, { signal }) : error("UNAVAILABLE");
 }
 function scalar(target, id) {
 	const vars = target.variables;
@@ -900,14 +883,12 @@ function listVariables(registry, ref) {
 async function findWhere(vm, registry, caller, signal, sprite, predicate) {
 	const candidates = registry.candidates(sprite);
 	if (!candidates) return error("NOT_FOUND");
-	const functions = Reflect.get(vm, functionsKey);
-	if (!functions?.callResult && !(functions?.resolve && functions.call)) return error("UNAVAILABLE");
 	const matches = [];
 	try {
 		for (const { ref } of candidates) {
 			if (!registry.entry(ref)) continue;
-			const result = await callPredicate(vm, functions, predicate, ref, caller.id, signal);
-			if (signal.aborted || !registry.contains(caller) || Reflect.get(vm, functionsKey) !== functions) return error("CANCELLED");
+			const result = await callPredicate(vm, predicate, ref, caller.id, signal);
+			if (signal.aborted || !registry.contains(caller)) return error("CANCELLED");
 			if (!registry.entry(ref)) continue;
 			if (!result.ok) return result;
 			if (typeof result.value !== "boolean") return error("NOT_BOOLEAN");
