@@ -20,35 +20,16 @@ export declare class ClonesExtension implements TurboWarpExtension {
     constructor(scratch: ScratchApi, api?: Clones | undefined);
     dispose(): void;
     getInfo(): {
-        id: string;
-        name: string;
-        docsURI: string;
-        blockIconURI: string;
         blocks: {
             disableMonitor?: boolean;
-            isEdgeActivated?: boolean;
             shouldRestartExistingThreads?: boolean;
             filter?: string[];
-            opcode: string;
+            arguments: Record<string, import("@kubohiroya/turbowarp-runtime-adapter/extension").DescribedArgument>;
             blockType: string;
             text: string;
-            arguments: {
-                [k: string]: {
-                    defaultValue?: string;
-                    type: string;
-                    menu: string;
-                } | {
-                    defaultValue: string;
-                    type: string;
-                } | {
-                    defaultValue?: string;
-                    type: string;
-                    menu: string;
-                } | {
-                    defaultValue: string;
-                    type: string;
-                };
-            };
+            branchCount?: number;
+            isEdgeActivated?: boolean;
+            opcode: string;
         }[];
         menus: {
             properties: {
@@ -86,6 +67,10 @@ export declare class ClonesExtension implements TurboWarpExtension {
                 items: string;
             };
         };
+        id: string;
+        name: string;
+        docsURI: string | undefined;
+        blockIconURI: string | undefined;
     };
     spriteItems(): readonly string[] | {
         text: string;

@@ -1,3 +1,4 @@
+import { listen } from '@kubohiroya/turbowarp-runtime-adapter/extension';
 import { error, success } from './api.js';
 import { Registry } from './registry.js';
 import { findWhere, hasVariable, listVariables, readVariable } from './queries.js';
@@ -131,13 +132,7 @@ export function installClones(vm, options = {}) {
         delivery.reset();
         registry = new Registry(vm, incremental, remove);
     }
-    const bindings = [
-        ['BEFORE_EXECUTE', before], ['AFTER_EXECUTE', after],
-        ['targetWasRemoved', (target) => { if (target)
-                registry.remove(target); }],
-        ['PROJECT_CHANGED', () => { registry.refreshNames(); delivery.invalidate(); }],
-        ['PROJECT_STOP_ALL', reset], ['PROJECT_LOADED', reset], ['PROJECT_START', reset]
-    ];
+    let stop = () => undefined;
     const service = {
         version: 1, forTarget, reset,
         capabilities: () => ({ keys: !disposed && registry.keysAvailable, targeted: !disposed && delivery.available() }),
@@ -148,9 +143,7 @@ export function installClones(vm, options = {}) {
             if (disposed)
                 return;
             disposed = true;
-            const off = vm.off ?? vm.removeListener;
-            for (const [event, listener] of bindings)
-                off?.call(vm, event, listener);
+            stop();
             reset();
             delivery.dispose();
             if (Reflect.get(vm, CLONES_PORT) === service)
@@ -158,8 +151,13 @@ export function installClones(vm, options = {}) {
         }
     };
     Object.defineProperty(vm, CLONES_PORT, { value: Object.freeze(service), configurable: true });
-    for (const [event, listener] of bindings)
-        vm.on?.(event, listener);
+    stop = listen(vm, {
+        BEFORE_EXECUTE: before, AFTER_EXECUTE: after,
+        targetWasRemoved: (target) => { if (target)
+            registry.remove(target); },
+        PROJECT_CHANGED: () => { registry.refreshNames(); delivery.invalidate(); },
+        PROJECT_STOP_ALL: reset, PROJECT_LOADED: reset, PROJECT_START: reset
+    });
     delivery.sync(registry);
     return service;
 }

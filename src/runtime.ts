@@ -1,3 +1,4 @@
+import {listen} from '@kubohiroya/turbowarp-runtime-adapter/extension';
 import {error, success, type CloneOptions, type CloneService,
   type CloneTarget, type CloneVM, type Listener, type Result, type KeyedCloneService} from './api.js';
 import {Registry} from './registry.js';
@@ -128,12 +129,7 @@ export function installClones(vm: CloneVM, options: CloneOptions = {}): CloneSer
     registry = new Registry(vm, incremental, remove);
   }
 
-  const bindings = [
-    ['BEFORE_EXECUTE', before], ['AFTER_EXECUTE', after],
-    ['targetWasRemoved', (target?: CloneTarget) => { if (target) registry.remove(target); }],
-    ['PROJECT_CHANGED', () => { registry.refreshNames(); delivery.invalidate(); }],
-    ['PROJECT_STOP_ALL', reset], ['PROJECT_LOADED', reset], ['PROJECT_START', reset]
-  ] as const;
+  let stop: () => void = () => undefined;
 
   const service: KeyedCloneService = {
     version: 1, forTarget, reset,
@@ -144,15 +140,19 @@ export function installClones(vm: CloneVM, options: CloneOptions = {}): CloneSer
     dispose() {
       if (disposed) return;
       disposed = true;
-      const off = vm.off ?? vm.removeListener;
-      for (const [event, listener] of bindings) off?.call(vm, event, listener);
+      stop();
       reset();
       delivery.dispose();
       if (Reflect.get(vm, CLONES_PORT) === service) Reflect.deleteProperty(vm, CLONES_PORT);
     }
   };
   Object.defineProperty(vm, CLONES_PORT, {value: Object.freeze(service), configurable: true});
-  for (const [event, listener] of bindings) vm.on?.(event, listener);
+  stop = listen(vm, {
+    BEFORE_EXECUTE: before, AFTER_EXECUTE: after,
+    targetWasRemoved: (target?: CloneTarget) => { if (target) registry.remove(target); },
+    PROJECT_CHANGED: () => { registry.refreshNames(); delivery.invalidate(); },
+    PROJECT_STOP_ALL: reset, PROJECT_LOADED: reset, PROJECT_START: reset
+  });
   delivery.sync(registry);
   return service;
 }

@@ -1,9 +1,11 @@
+import {describeExtension, isJapanese, projectOpcode} from '@kubohiroya/turbowarp-runtime-adapter/extension';
+import {symbolsOf} from '@kubohiroya/turbowarp-runtime-adapter/ports';
 import {extensionConfig} from './config.js';
 import definitions from './block-definitions.json' with {type: 'json'};
 import type {ScratchApi, TurboWarpExtension} from './runtime-api.js';
 import {error, success, supportsCloneKeys, type Clone, type Clones, type CloneService, type CloneTarget,
   type CloneVM, type Ref, type Result, type Thread, type VariableRef} from './api.js';
-import {events, symbols} from './delivery.js';
+import {events} from './delivery.js';
 import {scalar} from './queries.js';
 import {original, spriteName} from './registry.js';
 import {CLONES_PORT, installClones} from './runtime.js';
@@ -63,7 +65,7 @@ export class ClonesExtension implements TurboWarpExtension {
     if (vm) {
       this.vm = vm;
       if (!api) this.service = installClones(vm, {
-        projectOpcode: local => scratch.extensions.projectOpcode?.(local) ?? extensionConfig.id + '_' + local
+        projectOpcode: local => projectOpcode(scratch, extensionConfig.id, local)
       });
     }
   }
@@ -73,26 +75,19 @@ export class ClonesExtension implements TurboWarpExtension {
   }
 
   getInfo() {
-    const japanese = this.scratch.translate.language?.split('-')[0] === 'ja';
+    const japanese = isJapanese(this.scratch);
     const choices = (values: Record<string, string>) =>
       Object.entries(values).map(([value, label]) => ({text: japanese ? label : value, value}));
+    const described = describeExtension(this.scratch, extensionConfig, definitions, 'クローン');
     return {
-      id: extensionConfig.id,
-      name: japanese ? 'クローン' : this.scratch.translate(definitions.extensionName),
-      docsURI: extensionConfig.docsURI,
-      blockIconURI: extensionConfig.blockIconURI,
-      blocks: definitions.blocks.map(block => ({
-        opcode: block.opcode,
-        blockType: this.scratch.BlockType[block.blockType as keyof ScratchApi['BlockType']] ??
-          block.blockType.toLowerCase(),
-        text: japanese ? block.ja : this.scratch.translate(block.text),
-        arguments: Object.fromEntries(Object.entries(block.arguments).map(([key, arg]) =>
-          [key, {...arg, type: this.scratch.ArgumentType.STRING,
-            ...(japanese && key === 'KEY' ? {defaultValue: '花子'} : {})}])),
+      ...described,
+      blocks: described.blocks.map(block => ({
+        ...block,
+        ...(japanese && block.arguments.KEY ? {arguments: {...block.arguments, KEY: {...block.arguments.KEY, defaultValue: '花子'}}} : {}),
         ...(block.opcode === 'whenChanged' ? {filter: ['stage']} :
           ['whenAddressed', 'registerKey', 'unregisterKey'].includes(block.opcode) ? {filter: ['sprite']} : {}),
-        ...(block.blockType === 'EVENT' ? {isEdgeActivated: false, shouldRestartExistingThreads: false} : {}),
-        ...(block.blockType === 'REPORTER' ? {disableMonitor: true} : {})
+        ...(block.isEdgeActivated === false ? {shouldRestartExistingThreads: false} : {}),
+        ...(block.blockType === this.scratch.BlockType.REPORTER ? {disableMonitor: true} : {})
       })),
       menus: {
         ...definitions.menus,
@@ -109,7 +104,7 @@ export class ClonesExtension implements TurboWarpExtension {
 
   eventItems(targetId?: string) {
     const id = targetId ?? this.vm?.getEditingTarget?.()?.id;
-    const items = this.vm && id && symbols(this.vm)?.menuItems?.(id, 'event');
+    const items = this.vm && id && symbolsOf(this.vm)?.menuItems?.(id, 'event');
     return items?.length ? items : none;
   }
 

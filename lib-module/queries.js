@@ -1,11 +1,6 @@
+import { callFunction } from '@kubohiroya/turbowarp-runtime-adapter/ports';
 import { error, success } from './api.js';
 import { localScalar } from './registry.js';
-const functionsKey = Symbol.for('@kubohiroya/turbowarp-named-functions/function-calls/v1');
-// Named Functions 0.30.0 or later decides what a target may call, and reports failure and cancellation itself.
-async function callPredicate(vm, predicate, ref, callerId, signal) {
-    const port = Reflect.get(vm, functionsKey);
-    return port?.tryCall ? port.tryCall(predicate, [ref], callerId, { signal }) : error('UNAVAILABLE');
-}
 // Never use the VM's stage fallback. A clone can outlive a local variable on its original.
 export function scalar(target, id) {
     const vars = target.variables;
@@ -59,7 +54,7 @@ export async function findWhere(vm, registry, caller, signal, sprite, predicate)
         for (const { ref } of candidates) {
             if (!registry.entry(ref))
                 continue;
-            const result = await callPredicate(vm, predicate, ref, caller.id, signal);
+            const result = await callFunction(vm, predicate, [ref], caller.id, { signal });
             if (signal.aborted || !registry.contains(caller))
                 return error('CANCELLED');
             if (!registry.entry(ref))

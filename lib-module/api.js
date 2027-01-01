@@ -2,5 +2,4 @@
 export function supportsCloneKeys(service) {
     return typeof service.resolveSprite === 'function' && typeof service.spriteNames === 'function';
 }
-export const success = (value) => ({ ok: true, value });
-export const error = (code) => ({ ok: false, code });
+export { failure as error, success } from '@kubohiroya/turbowarp-runtime-adapter/extension';
