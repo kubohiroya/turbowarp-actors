@@ -96,8 +96,7 @@ export type CloneOptions = {
   projectOpcode?: (opcode: string) => string;
 };
 
-export const success = <T>(value: T) => ({ok: true as const, value});
-export const error = (code: string) => ({ok: false as const, code});
+export {failure as error, success} from '@kubohiroya/turbowarp-runtime-adapter/extension';
 
 /** @deprecated Use the Clone and Clones type names. */
 export type {Clone as Actor, Clones as Actors, CloneVariable as ActorVariable, ClonePort as ActorPort,

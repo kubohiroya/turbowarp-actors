@@ -1,9 +1,6 @@
+import { eventMenus } from '@kubohiroya/turbowarp-runtime-adapter/ports';
 import { error, success } from './api.js';
 const eventsKey = Symbol.for('@kubohiroya/turbowarp-events/events/v1');
-const symbolsKey = Symbol.for('@kubohiroya/turbowarp-named-values/symbols/v1');
-export function symbols(vm) {
-    return Reflect.get(vm, symbolsKey);
-}
 export function events(vm) {
     const service = Reflect.get(vm, eventsKey);
     if (service?.version === 1 && service.capabilities?.()?.targeted)
@@ -18,6 +15,11 @@ export class Delivery {
         this.changes = new WeakMap();
         this.dirty = true;
         this.indexed = new WeakMap();
+        this.menus = eventMenus([{ opcode: opcode('whenAddressed'), field: 'EVENT' }, { opcode: opcode('menu_events'), field: 'events' }], provider => {
+            this.invalidate();
+            this.stopWatching?.();
+            this.stopWatching = provider?.onChange?.(() => this.invalidate());
+        });
     }
     ready() {
         const service = events(this.vm);
@@ -130,15 +132,7 @@ export class Delivery {
         this.indexed = new WeakMap();
     }
     sync(registry) {
-        const provider = symbols(this.vm);
-        if (this.menus !== provider) {
-            this.invalidate();
-            this.stopWatching?.();
-            this.menus = provider;
-            this.stopWatching = provider?.onChange?.(() => this.invalidate());
-            provider?.registerMenu?.({ opcode: this.opcode('whenAddressed'), field: 'EVENT', use: 'event' });
-            provider?.registerMenu?.({ opcode: this.opcode('menu_events'), field: 'events', use: 'event' });
-        }
+        this.menus(this.vm);
         const service = this.ready();
         const entries = registry.sync();
         if (this.provider !== service || this.dirty || (!service && this.hats.size)) {
@@ -196,7 +190,6 @@ export class Delivery {
     dispose() {
         this.stopWatching?.();
         this.stopWatching = undefined;
-        this.menus = undefined;
     }
     reset() {
         this.invalidate();

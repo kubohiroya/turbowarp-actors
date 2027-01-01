@@ -8,6 +8,60 @@
 (function (Scratch) {
   'use strict';
 
+// node_modules/.pnpm/@kubohiroya+turbowarp-runtime-adapter@0.7.2/node_modules/@kubohiroya/turbowarp-runtime-adapter/dist/extension.js
+/** What every extension of the family needs to describe itself to TurboWarp. No DOM and no VM. */
+/** What an entry for bundles says about the extension before there is a host. */
+var moduleMetadata = ({ id, unsandboxed }) => Object.freeze({
+	formatVersion: 1,
+	id,
+	unsandboxed: unsandboxed ? "required" : "not-needed"
+});
+/** For a standalone script, before it registers an extension that cannot work in the sandbox. */
+function requireUnsandboxed({ extensions }, { name, unsandboxed }) {
+	if (unsandboxed && !extensions.unsandboxed) throw new Error(`${name} must run unsandboxed. When TurboWarp asks to load it, choose to run it without the sandbox.`);
+}
+var isJapanese = ({ translate }) => /^ja(?:-|$)/i.test(translate?.language ?? "");
+/** The opcode that a block has in a project, also in a bundle that renames it. */
+var projectOpcode = ({ extensions }, id, opcode) => extensions.projectOpcode?.(opcode) ?? `${id}_${opcode}`;
+/** `getInfo` without the menus, from `extension-config.json` and `block-definitions.json`. */
+function describeExtension(scratch, config, definitions, japaneseName) {
+	const japanese = isJapanese(scratch);
+	const typeIn = (types, type) => types[type];
+	return {
+		id: config.id,
+		name: japanese ? japaneseName : scratch.translate(definitions.extensionName),
+		docsURI: config.docsURI,
+		blockIconURI: config.blockIconURI,
+		blocks: definitions.blocks.map((block) => ({
+			opcode: block.opcode,
+			...block.blockType === "EVENT" ? { isEdgeActivated: false } : {},
+			...block.blockType === "LOOP" ? { branchCount: 1 } : {},
+			blockType: typeIn(scratch.BlockType, block.blockType) ?? block.blockType.toLowerCase(),
+			text: japanese ? block.ja : scratch.translate(block.text),
+			arguments: Object.fromEntries(Object.entries(block.arguments).map(([name, argument]) => [name, {
+				...argument,
+				type: typeIn(scratch.ArgumentType, argument.type)
+			}]))
+		}))
+	};
+}
+/** Listens until the returned function is called. Does nothing without a runtime. */
+function listen(runtime, listeners) {
+	for (const [event, listener] of Object.entries(listeners)) runtime?.on?.(event, listener);
+	return () => {
+		const off = runtime?.off ?? runtime?.removeListener;
+		for (const [event, listener] of Object.entries(listeners)) off?.call(runtime, event, listener);
+	};
+}
+/** The two outcomes of an operation that does not throw. */
+var success = (value) => ({
+	ok: true,
+	value
+});
+var failure = (code) => ({
+	ok: false,
+	code
+});
 // src/config.ts
 var extensionConfig = Object.freeze({
 	id: "kubohiroyaactors",
@@ -20,6 +74,43 @@ var extensionConfig = Object.freeze({
 	docsURI: "https://github.com/kubohiroya/turbowarp-clones#readme",
 	blockIconURI: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0OCA0OCI+PHJlY3Qgd2lkdGg9IjQ4IiBoZWlnaHQ9IjQ4IiByeD0iMTIiIGZpbGw9IiNCNTQ3MjYiLz48ZyBzdHJva2U9IndoaXRlIiBmaWxsPSJub25lIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHN0cm9rZS13aWR0aD0iMyI+PGNpcmNsZSBjeD0iMTciIGN5PSIxNyIgcj0iNiIvPjxwYXRoIGQ9Ik02IDM2di0zYTExIDExIDAgMCAxIDIyIDB2M00yOSAxMWE2IDYgMCAwIDEgMCAxMm00IDNxOCAyIDggMTAiLz48L2c+PC9zdmc+Cg=="
 });
+// node_modules/.pnpm/@kubohiroya+turbowarp-runtime-adapter@0.7.2/node_modules/@kubohiroya/turbowarp-runtime-adapter/dist/ports.js
+/**
+* How an extension uses the symbols of Named Values and the functions of Named Functions. Those two decide who may use
+* what; nothing here repeats their rules. Ports are looked up at each use, so the order of loading does not matter.
+*/
+var SYMBOLS_PORT = Symbol.for("@kubohiroya/turbowarp-named-values/symbols/v1");
+var FUNCTION_CALLS_PORT = Symbol.for("@kubohiroya/turbowarp-named-functions/function-calls/v1");
+/** Undefined without Named Values. */
+var symbolsOf = (runtime) => runtime && Reflect.get(runtime, SYMBOLS_PORT);
+/** Undefined when Named Functions is missing or too old to report failure and cancellation. */
+function functionsOf(runtime) {
+	const port = runtime && Reflect.get(runtime, FUNCTION_CALLS_PORT);
+	return typeof port?.callResult === "function" ? port : void 0;
+}
+/** Calls a function as a script of the target would. Never rejects. */
+function callFunction(runtime, callee, args, targetId, options) {
+	return functionsOf(runtime)?.callResult(callee, args, targetId, options) ?? Promise.resolve(failure("UNAVAILABLE"));
+}
+/**
+* Registers the menus of events once with each Named Values that turns up. Call the returned function whenever the
+* blocks may be shown; it gives the port. The editor then offers to make an event from those menus.
+*/
+function eventMenus(menus, onProvider) {
+	let known;
+	return (runtime) => {
+		const port = symbolsOf(runtime);
+		if (port !== known) {
+			known = port;
+			onProvider?.(port);
+			for (const menu of menus) port?.registerMenu?.({
+				...menu,
+				use: "event"
+			});
+		}
+		return port;
+	};
+}
 var block_definitions_default = {
 	extensionName: "Clones",
 	blocks: [
@@ -402,20 +493,8 @@ var block_definitions_default = {
 function supportsCloneKeys(service) {
 	return typeof service.resolveSprite === "function" && typeof service.spriteNames === "function";
 }
-var success = (value) => ({
-	ok: true,
-	value
-});
-var error = (code) => ({
-	ok: false,
-	code
-});
 // src/delivery.ts
 var eventsKey = Symbol.for("@kubohiroya/turbowarp-events/events/v1");
-var symbolsKey = Symbol.for("@kubohiroya/turbowarp-named-values/symbols/v1");
-function symbols(vm) {
-	return Reflect.get(vm, symbolsKey);
-}
 function events(vm) {
 	const service = Reflect.get(vm, eventsKey);
 	if (service?.version === 1 && service.capabilities?.()?.targeted) return service;
@@ -429,6 +508,17 @@ var Delivery = class {
 		this.changes = /* @__PURE__ */ new WeakMap();
 		this.dirty = true;
 		this.indexed = /* @__PURE__ */ new WeakMap();
+		this.menus = eventMenus([{
+			opcode: opcode("whenAddressed"),
+			field: "EVENT"
+		}, {
+			opcode: opcode("menu_events"),
+			field: "events"
+		}], (provider) => {
+			this.invalidate();
+			this.stopWatching?.();
+			this.stopWatching = provider?.onChange?.(() => this.invalidate());
+		});
 	}
 	ready() {
 		const service = events(this.vm);
@@ -525,23 +615,7 @@ var Delivery = class {
 		this.indexed = /* @__PURE__ */ new WeakMap();
 	}
 	sync(registry) {
-		const provider = symbols(this.vm);
-		if (this.menus !== provider) {
-			this.invalidate();
-			this.stopWatching?.();
-			this.menus = provider;
-			this.stopWatching = provider?.onChange?.(() => this.invalidate());
-			provider?.registerMenu?.({
-				opcode: this.opcode("whenAddressed"),
-				field: "EVENT",
-				use: "event"
-			});
-			provider?.registerMenu?.({
-				opcode: this.opcode("menu_events"),
-				field: "events",
-				use: "event"
-			});
-		}
+		this.menus(this.vm);
 		const service = this.ready();
 		const entries = registry.sync();
 		if (this.provider !== service || this.dirty || !service && this.hats.size) {
@@ -557,17 +631,17 @@ var Delivery = class {
 	}
 	async send(registry, caller, ref, event, data) {
 		const entry = registry.entry(ref);
-		if (!entry) return error("STALE_REF");
+		if (!entry) return failure("STALE_REF");
 		try {
 			const service = this.ready();
 			if (service !== this.provider) registry.unindexed.add(entry.target);
 			this.index(registry, entry.target, service);
-			if (!service) return error("UNAVAILABLE");
+			if (!service) return failure("UNAVAILABLE");
 			const result = await service.forTarget(caller).deliverTo(entry.target, event, data);
-			if (!registry.entry(ref)) return error("STALE_REF");
+			if (!registry.entry(ref)) return failure("STALE_REF");
 			return result.ok ? success(result.value.accepted) : result;
 		} catch {
-			return error("UNAVAILABLE");
+			return failure("UNAVAILABLE");
 		}
 	}
 	remove(target) {
@@ -580,7 +654,6 @@ var Delivery = class {
 	dispose() {
 		this.stopWatching?.();
 		this.stopWatching = void 0;
-		this.menus = void 0;
 	}
 	reset() {
 		this.invalidate();
@@ -748,23 +821,23 @@ var Registry = class {
 		return this.incremental && !this.closed;
 	}
 	registerKey(target, input) {
-		if (!this.incremental) return error("UNAVAILABLE");
+		if (!this.incremental) return failure("UNAVAILABLE");
 		const entry = this.byTarget.get(target);
-		if (!entry) return error("NOT_CLONE");
+		if (!entry) return failure("NOT_CLONE");
 		const key = typeof input === "string" && input.trim();
-		if (!key) return error("INVALID_KEY");
+		if (!key) return failure("INVALID_KEY");
 		if (key === entry.key) return success(void 0);
 		const keys = this.bySprite.get(target.sprite).keys;
-		if (keys.has(key)) return error("DUPLICATE_KEY");
+		if (keys.has(key)) return failure("DUPLICATE_KEY");
 		if (entry.key !== void 0) keys.delete(entry.key);
 		entry.key = key;
 		keys.set(key, entry.ref);
 		return success(void 0);
 	}
 	unregisterKey(target) {
-		if (!this.incremental) return error("UNAVAILABLE");
+		if (!this.incremental) return failure("UNAVAILABLE");
 		const entry = this.byTarget.get(target);
-		if (!entry) return error("NOT_CLONE");
+		if (!entry) return failure("NOT_CLONE");
 		if (entry.key !== void 0) {
 			this.bySprite.get(target.sprite).keys.delete(entry.key);
 			delete entry.key;
@@ -772,11 +845,11 @@ var Registry = class {
 		return success(void 0);
 	}
 	getByKey(sprite, input) {
-		if (!this.incremental) return error("UNAVAILABLE");
+		if (!this.incremental) return failure("UNAVAILABLE");
 		const key = typeof input === "string" && input.trim();
-		if (!key) return error("INVALID_KEY");
+		if (!key) return failure("INVALID_KEY");
 		const ref = this.owners.get(sprite?.ownerId)?.keys.get(key);
-		return ref && this.entry(ref) ? success(ref) : error("NOT_FOUND");
+		return ref && this.entry(ref) ? success(ref) : failure("NOT_FOUND");
 	}
 	hasKey(sprite, key) {
 		const result = this.getByKey(sprite, key);
@@ -789,7 +862,7 @@ var Registry = class {
 	groupNamed(name) {
 		this.sync();
 		const groups = this.names.get(name);
-		if (!groups || groups.size !== 1) return error(groups ? "AMBIGUOUS" : "NOT_FOUND");
+		if (!groups || groups.size !== 1) return failure(groups ? "AMBIGUOUS" : "NOT_FOUND");
 		return success(groups.values().next().value);
 	}
 	resolveSprite(name) {
@@ -822,42 +895,20 @@ var Registry = class {
 	find(sprite, name) {
 		const matches = this.list(sprite, name.trim());
 		if (!matches.ok) return matches;
-		if (matches.value.length !== 1) return error(matches.value.length ? "AMBIGUOUS" : "NOT_FOUND");
+		if (matches.value.length !== 1) return failure(matches.value.length ? "AMBIGUOUS" : "NOT_FOUND");
 		return success(matches.value[0]);
 	}
 	nameSelf(target, input) {
-		if (!this.self(target)) return error("NOT_CLONE");
+		if (!this.self(target)) return failure("NOT_CLONE");
 		const variable = nameVariable(target);
-		if (!variable) return error("NO_VARIABLE");
+		if (!variable) return failure("NO_VARIABLE");
 		const name = input.trim();
-		if (name && Array.from(this.bySprite.get(target.sprite).entries).some((e) => e.target !== target && actorName(e.target) === name)) return error("DUPLICATE_NAME");
+		if (name && Array.from(this.bySprite.get(target.sprite).entries).some((e) => e.target !== target && actorName(e.target) === name)) return failure("DUPLICATE_NAME");
 		variable.value = name;
 		return success(void 0);
 	}
 };
 // src/queries.ts
-var functionsKey = Symbol.for("@kubohiroya/turbowarp-named-functions/function-calls/v1");
-async function callPredicate(vm, functions, predicate, ref, callerId, signal) {
-	if (functions.callResult) return functions.callResult(predicate, [ref], callerId, { signal });
-	if (!functions.resolve || !functions.call) return error("UNAVAILABLE");
-	if (!functions.resolve(predicate, callerId)) return error("NOT_FOUND");
-	let active;
-	const stop = () => {
-		if (active && !active.isKilled) vm._stopThread?.(active);
-		active = void 0;
-	};
-	signal.addEventListener("abort", stop, { once: true });
-	try {
-		const value = await functions.call(predicate, [ref], callerId, { onThread(thread) {
-			active = thread;
-			if (signal.aborted) stop();
-		} });
-		return active?.isKilled ? error("CANCELLED") : success(value);
-	} finally {
-		signal.removeEventListener("abort", stop);
-		active = void 0;
-	}
-}
 function scalar(target, id) {
 	const vars = target.variables;
 	const local = vars && Object.hasOwn(vars, id) ? vars[id] : void 0;
@@ -865,8 +916,8 @@ function scalar(target, id) {
 }
 function lookupVariable(registry, ref, variable) {
 	const entry = registry.entry(ref);
-	if (!entry) return error("STALE_REF");
-	if (variable?.ownerId !== entry.owner.id || typeof variable.variableId !== "string" || !variable.variableId) return error("INVALID_VARIABLE");
+	if (!entry) return failure("STALE_REF");
+	if (variable?.ownerId !== entry.owner.id || typeof variable.variableId !== "string" || !variable.variableId) return failure("INVALID_VARIABLE");
 	return success(scalar(entry.owner, variable.variableId) && scalar(entry.target, variable.variableId));
 }
 function hasVariable(registry, ref, variable) {
@@ -876,16 +927,16 @@ function hasVariable(registry, ref, variable) {
 function readVariable(registry, ref, variable) {
 	const found = lookupVariable(registry, ref, variable);
 	if (!found.ok) return found;
-	if (!found.value) return error("INVALID_VARIABLE");
+	if (!found.value) return failure("INVALID_VARIABLE");
 	try {
 		return success(structuredClone(found.value.value));
 	} catch {
-		return error("INVALID_VALUE");
+		return failure("INVALID_VALUE");
 	}
 }
 function listVariables(registry, ref) {
 	const entry = registry.entry(ref);
-	if (!entry) return error("STALE_REF");
+	if (!entry) return failure("STALE_REF");
 	const { owner, target } = entry;
 	const variables = Object.keys(owner.variables ?? {}).flatMap((variableId) => {
 		const local = scalar(owner, variableId);
@@ -899,23 +950,21 @@ function listVariables(registry, ref) {
 }
 async function findWhere(vm, registry, caller, signal, sprite, predicate) {
 	const candidates = registry.candidates(sprite);
-	if (!candidates) return error("NOT_FOUND");
-	const functions = Reflect.get(vm, functionsKey);
-	if (!functions?.callResult && !(functions?.resolve && functions.call)) return error("UNAVAILABLE");
+	if (!candidates) return failure("NOT_FOUND");
 	const matches = [];
 	try {
 		for (const { ref } of candidates) {
 			if (!registry.entry(ref)) continue;
-			const result = await callPredicate(vm, functions, predicate, ref, caller.id, signal);
-			if (signal.aborted || !registry.contains(caller) || Reflect.get(vm, functionsKey) !== functions) return error("CANCELLED");
+			const result = await callFunction(vm, predicate, [ref], caller.id, { signal });
+			if (signal.aborted || !registry.contains(caller)) return failure("CANCELLED");
 			if (!registry.entry(ref)) continue;
 			if (!result.ok) return result;
-			if (typeof result.value !== "boolean") return error("NOT_BOOLEAN");
+			if (typeof result.value !== "boolean") return failure("NOT_BOOLEAN");
 			if (result.value) matches.push(ref);
 		}
 		return success(Object.freeze(matches.filter((ref) => registry.entry(ref))));
 	} catch {
-		return error(signal.aborted ? "CANCELLED" : "EXECUTION_FAILED");
+		return failure(signal.aborted ? "CANCELLED" : "EXECUTION_FAILED");
 	}
 }
 // src/runtime.ts
@@ -938,12 +987,12 @@ function installClones(vm, options = {}) {
 		const subscriptions = /* @__PURE__ */ new Set();
 		const live = () => !disposed && ports.get(target) === port && registry.contains(target);
 		async function run(operation, signal) {
-			if (!live()) return error("NO_TARGET");
+			if (!live()) return failure("NO_TARGET");
 			const cancellation = signal ? AbortSignal.any([signal, lifetime.signal]) : lifetime.signal;
-			if (cancellation.aborted) return error("CANCELLED");
+			if (cancellation.aborted) return failure("CANCELLED");
 			let abort;
 			const stopped = new Promise((resolve) => {
-				abort = () => resolve(error("CANCELLED"));
+				abort = () => resolve(failure("CANCELLED"));
 				cancellation.addEventListener("abort", abort, { once: true });
 			});
 			try {
@@ -954,27 +1003,27 @@ function installClones(vm, options = {}) {
 		}
 		const port = {
 			self: () => live() ? registry.self(target) : null,
-			resolveSprite: (name) => live() ? registry.resolveSprite(name) : error("NO_TARGET"),
+			resolveSprite: (name) => live() ? registry.resolveSprite(name) : failure("NO_TARGET"),
 			async sendToKey(sprite, key, event, data) {
 				const ref = port.getByKey(sprite, key);
 				return ref.ok ? port.sendTo(ref.value, event, data) : ref;
 			},
-			registerKey: (key) => live() ? registry.registerKey(target, key) : error("NO_TARGET"),
-			unregisterKey: () => live() ? registry.unregisterKey(target) : error("NO_TARGET"),
-			getByKey: (sprite, key) => live() ? registry.getByKey(sprite, key) : error("NO_TARGET"),
-			hasKey: (sprite, key) => live() ? registry.hasKey(sprite, key) : error("NO_TARGET"),
-			list: (sprite) => live() ? registry.list(sprite) : error("NO_TARGET"),
-			find: (sprite, name) => live() ? registry.find(sprite, name) : error("NO_TARGET"),
-			nameSelf: (name) => live() ? registry.nameSelf(target, name) : error("NO_TARGET"),
+			registerKey: (key) => live() ? registry.registerKey(target, key) : failure("NO_TARGET"),
+			unregisterKey: () => live() ? registry.unregisterKey(target) : failure("NO_TARGET"),
+			getByKey: (sprite, key) => live() ? registry.getByKey(sprite, key) : failure("NO_TARGET"),
+			hasKey: (sprite, key) => live() ? registry.hasKey(sprite, key) : failure("NO_TARGET"),
+			list: (sprite) => live() ? registry.list(sprite) : failure("NO_TARGET"),
+			find: (sprite, name) => live() ? registry.find(sprite, name) : failure("NO_TARGET"),
+			nameSelf: (name) => live() ? registry.nameSelf(target, name) : failure("NO_TARGET"),
 			valid: (ref) => live() && !!registry.entry(ref),
 			read(ref) {
-				if (!live()) return error("NO_TARGET");
+				if (!live()) return failure("NO_TARGET");
 				const entry = registry.entry(ref);
-				return entry ? success(registry.snapshot(entry)) : error("STALE_REF");
+				return entry ? success(registry.snapshot(entry)) : failure("STALE_REF");
 			},
-			readVariable: (ref, variable) => live() ? readVariable(registry, ref, variable) : error("NO_TARGET"),
-			hasVariable: (ref, variable) => live() ? hasVariable(registry, ref, variable) : error("NO_TARGET"),
-			listVariables: (ref) => live() ? listVariables(registry, ref) : error("NO_TARGET"),
+			readVariable: (ref, variable) => live() ? readVariable(registry, ref, variable) : failure("NO_TARGET"),
+			hasVariable: (ref, variable) => live() ? hasVariable(registry, ref, variable) : failure("NO_TARGET"),
+			listVariables: (ref) => live() ? listVariables(registry, ref) : failure("NO_TARGET"),
 			findWhere: (sprite, predicate, request) => run((signal) => findWhere(vm, registry, target, signal, sprite, predicate), request?.signal),
 			sendTo: (ref, event, data) => run(() => delivery.send(registry, target, ref, event, data)),
 			onChange(fn) {
@@ -1032,20 +1081,7 @@ function installClones(vm, options = {}) {
 		delivery.reset();
 		registry = new Registry(vm, incremental, remove);
 	}
-	const bindings = [
-		["BEFORE_EXECUTE", before],
-		["AFTER_EXECUTE", after],
-		["targetWasRemoved", (target) => {
-			if (target) registry.remove(target);
-		}],
-		["PROJECT_CHANGED", () => {
-			registry.refreshNames();
-			delivery.invalidate();
-		}],
-		["PROJECT_STOP_ALL", reset],
-		["PROJECT_LOADED", reset],
-		["PROJECT_START", reset]
-	];
+	let stop = () => void 0;
 	const service = {
 		version: 1,
 		forTarget,
@@ -1055,13 +1091,12 @@ function installClones(vm, options = {}) {
 			targeted: !disposed && delivery.available()
 		}),
 		spriteNames: () => disposed ? [] : registry.spriteNames(),
-		resolveSprite: (name) => disposed ? error("UNAVAILABLE") : registry.resolveSprite(name),
+		resolveSprite: (name) => disposed ? failure("UNAVAILABLE") : registry.resolveSprite(name),
 		snapshotFor: (thread) => delivery.changes.get(thread),
 		dispose() {
 			if (disposed) return;
 			disposed = true;
-			const off = vm.off ?? vm.removeListener;
-			for (const [event, listener] of bindings) off?.call(vm, event, listener);
+			stop();
 			reset();
 			delivery.dispose();
 			if (Reflect.get(vm, CLONES_PORT) === service) Reflect.deleteProperty(vm, CLONES_PORT);
@@ -1071,7 +1106,20 @@ function installClones(vm, options = {}) {
 		value: Object.freeze(service),
 		configurable: true
 	});
-	for (const [event, listener] of bindings) vm.on?.(event, listener);
+	stop = listen(vm, {
+		BEFORE_EXECUTE: before,
+		AFTER_EXECUTE: after,
+		targetWasRemoved: (target) => {
+			if (target) registry.remove(target);
+		},
+		PROJECT_CHANGED: () => {
+			registry.refreshNames();
+			delivery.invalidate();
+		},
+		PROJECT_STOP_ALL: reset,
+		PROJECT_LOADED: reset,
+		PROJECT_START: reset
+	});
 	delivery.sync(registry);
 	return service;
 }
@@ -1224,10 +1272,10 @@ function asReporter(result) {
 		const text = JSON.stringify(value);
 		if (text !== void 0) return success(text);
 	} catch {}
-	return error("INVALID_VALUE");
+	return failure("INVALID_VALUE");
 }
 function property(clone, key) {
-	return typeof key === "string" && Object.hasOwn(properties, key) ? success(clone[key]) : error("INVALID_PROPERTY");
+	return typeof key === "string" && Object.hasOwn(properties, key) ? success(clone[key]) : failure("INVALID_PROPERTY");
 }
 var ClonesExtension = class {
 	constructor(scratch, api) {
@@ -1239,12 +1287,12 @@ var ClonesExtension = class {
 		this.owned = !api && !!vm && !Reflect.has(vm, CLONES_PORT);
 		if (vm) {
 			this.vm = vm;
-			this.variables = new VariableMenus(scratch.vm, scratch.extensions.projectOpcode?.("menu_variables") ?? extensionConfig.id + "_menu_variables", () => this.japanese ? "（削除された変数）" : "(deleted variable)");
-			if (!api) this.service = installClones(vm, { projectOpcode: (local) => scratch.extensions.projectOpcode?.(local) ?? extensionConfig.id + "_" + local });
+			this.variables = new VariableMenus(scratch.vm, projectOpcode(scratch, extensionConfig.id, "menu_variables"), () => this.japanese ? "（削除された変数）" : "(deleted variable)");
+			if (!api) this.service = installClones(vm, { projectOpcode: (local) => projectOpcode(scratch, extensionConfig.id, local) });
 		}
 	}
 	get japanese() {
-		return this.scratch.translate.language?.split("-")[0] === "ja";
+		return isJapanese(this.scratch);
 	}
 	dispose() {
 		this.variables?.dispose();
@@ -1256,30 +1304,25 @@ var ClonesExtension = class {
 			text: japanese ? label : value,
 			value
 		}));
+		const described = describeExtension(this.scratch, extensionConfig, block_definitions_default, "クローン");
 		return {
-			id: extensionConfig.id,
-			name: japanese ? "クローン" : this.scratch.translate(block_definitions_default.extensionName),
-			docsURI: extensionConfig.docsURI,
-			blockIconURI: extensionConfig.blockIconURI,
-			blocks: block_definitions_default.blocks.map((block) => ({
-				opcode: block.opcode,
-				blockType: this.scratch.BlockType[block.blockType] ?? block.blockType.toLowerCase(),
-				text: japanese ? block.ja : this.scratch.translate(block.text),
-				arguments: Object.fromEntries(Object.entries(block.arguments).map(([key, arg]) => [key, {
-					...arg,
-					type: this.scratch.ArgumentType.STRING,
-					...japanese && key === "KEY" ? { defaultValue: "花子" } : {}
-				}])),
+			...described,
+			blocks: described.blocks.map((block) => ({
+				...block,
+				...japanese && block.arguments.KEY ? { arguments: {
+					...block.arguments,
+					KEY: {
+						...block.arguments.KEY,
+						defaultValue: "花子"
+					}
+				} } : {},
 				...block.opcode === "whenChanged" ? { filter: ["stage"] } : [
 					"whenAddressed",
 					"registerKey",
 					"unregisterKey"
 				].includes(block.opcode) ? { filter: ["sprite"] } : {},
-				...block.blockType === "EVENT" ? {
-					isEdgeActivated: false,
-					shouldRestartExistingThreads: false
-				} : {},
-				...block.blockType === "REPORTER" ? { disableMonitor: true } : {}
+				...block.isEdgeActivated === false ? { shouldRestartExistingThreads: false } : {},
+				...block.blockType === this.scratch.BlockType.REPORTER ? { disableMonitor: true } : {}
 			})),
 			menus: {
 				...block_definitions_default.menus,
@@ -1303,7 +1346,7 @@ var ClonesExtension = class {
 	}
 	eventItems(targetId) {
 		const id = targetId ?? this.vm?.getEditingTarget?.()?.id;
-		const items = this.vm && id && symbols(this.vm)?.menuItems?.(id, "event");
+		const items = this.vm && id && symbolsOf(this.vm)?.menuItems?.(id, "event");
 		return items?.length ? items : none;
 	}
 	variableItems(targetId) {
@@ -1370,7 +1413,7 @@ var ClonesExtension = class {
 	myName(_, util) {
 		const port = this.port(util);
 		const ref = port?.self();
-		const clone = ref ? port?.read(ref) : port && error("NOT_CLONE");
+		const clone = ref ? port?.read(ref) : port && failure("NOT_CLONE");
 		return this.result(util.thread, clone?.ok ? success(clone.value.name) : clone);
 	}
 	find(args, util) {
@@ -1415,7 +1458,7 @@ var ClonesExtension = class {
 	}
 	current(_, { thread }) {
 		const loop = this.stack(thread).at(-1);
-		return this.result(thread, loop ? success(loop.refs[loop.index]) : error("OUTSIDE_LOOP"));
+		return this.result(thread, loop ? success(loop.refs[loop.index]) : failure("OUTSIDE_LOOP"));
 	}
 	read(args, util) {
 		const clone = this.port(util)?.read(String(args.REF));
@@ -1424,7 +1467,7 @@ var ClonesExtension = class {
 	/** Sprites from the same file share variable IDs, so the clone decides whose variable a choice is. */
 	variable(args, util) {
 		const choice = readVariableValue(args.VARIABLE);
-		if (!choice) return error("INVALID_VARIABLE");
+		if (!choice) return failure("INVALID_VARIABLE");
 		const { ownerId, variableId } = choice;
 		if (ownerId !== void 0) return success({
 			ownerId,
@@ -1436,7 +1479,7 @@ var ClonesExtension = class {
 		return found ? success({
 			ownerId: found.ownerId,
 			variableId
-		}) : error("INVALID_VARIABLE");
+		}) : failure("INVALID_VARIABLE");
 	}
 	readVariable(args, util) {
 		const variable = this.variable(args, util);
@@ -1457,7 +1500,7 @@ var ClonesExtension = class {
 		const resolved = this.service?.resolveSprite?.(sprite);
 		if (resolved && !resolved.ok) return this.result(thread, resolved);
 		const owner = resolved?.value ?? vm?.targets.find((t) => original(t) && spriteName(t) === sprite);
-		if (!vm || !owner) return this.result(thread, error("NOT_FOUND"));
+		if (!vm || !owner) return this.result(thread, failure("NOT_FOUND"));
 		const controller = new AbortController();
 		const off = vm.off ?? vm.removeListener;
 		const check = () => {
@@ -1477,24 +1520,20 @@ var ClonesExtension = class {
 	}
 	eventData(_, { thread }) {
 		const context = this.vm && events(this.vm)?.contextFor(thread);
-		return this.result(thread, asReporter(context?.kind === "targeted" ? success(context.data) : error("OUTSIDE_EVENT")));
+		return this.result(thread, asReporter(context?.kind === "targeted" ? success(context.data) : failure("OUTSIDE_EVENT")));
 	}
 	changeProperty(args, { thread }) {
 		const clone = this.service?.snapshotFor(thread);
-		return this.result(thread, clone ? property(clone, args.PROPERTY) : error("OUTSIDE_CHANGE"));
+		return this.result(thread, clone ? property(clone, args.PROPERTY) : failure("OUTSIDE_CHANGE"));
 	}
 };
-Object.freeze({
-	formatVersion: 1,
-	id: extensionConfig.id,
-	unsandboxed: extensionConfig.unsandboxed ? "required" : "not-needed"
-});
+moduleMetadata(extensionConfig);
 /** The host owns the provider and registers the extension explicitly. */
 function createExtension(scratch, api) {
 	return new ClonesExtension(scratch, api);
 }
 // src/index.ts
-if (extensionConfig.unsandboxed && !Scratch.extensions.unsandboxed) throw new Error(`${extensionConfig.name} must run unsandboxed.`);
+requireUnsandboxed(Scratch, extensionConfig);
 Scratch.extensions.register(createExtension(Scratch));
 
 })(Scratch);

@@ -1,17 +1,5 @@
 import { type Clone, type CloneTarget, type CloneVM, type EventRef, type Result } from './api.js';
 import type { Registry } from './registry.js';
-interface Symbols {
-    onChange?(listener: () => void): () => void;
-    registerMenu?(field: {
-        opcode: string;
-        field: string;
-        use: 'event';
-    }): void;
-    menuItems?(targetId: string, use: 'event'): {
-        text: string;
-        value: string;
-    }[];
-}
 interface Context {
     kind: string;
     signal: AbortSignal;
@@ -35,7 +23,6 @@ interface Events {
     attachContext(thread: object, context: Context): () => void;
     contextFor(thread: object): Context | undefined;
 }
-export declare function symbols(vm: CloneVM): Symbols | undefined;
 export declare function events(vm: CloneVM): Events | undefined;
 export declare class Delivery {
     private readonly vm;
@@ -52,7 +39,7 @@ export declare class Delivery {
         size: number;
         visible: boolean;
     }>>;
-    private menus;
+    private readonly menus;
     private provider;
     private epoch;
     private stopWatching;

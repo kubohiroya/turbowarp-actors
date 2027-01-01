@@ -1,37 +1,6 @@
+import { callFunction } from '@kubohiroya/turbowarp-runtime-adapter/ports';
 import { error, success } from './api.js';
 import { localScalar } from './registry.js';
-const functionsKey = Symbol.for('@kubohiroya/turbowarp-named-functions/function-calls/v1');
-// Named Functions 0.29.1 exposes the script through onThread. A later port
-// can instead own cancellation and report more precise failure codes.
-async function callPredicate(vm, functions, predicate, ref, callerId, signal) {
-    if (functions.callResult)
-        return functions.callResult(predicate, [ref], callerId, { signal });
-    if (!functions.resolve || !functions.call)
-        return error('UNAVAILABLE');
-    if (!functions.resolve(predicate, callerId))
-        return error('NOT_FOUND');
-    let active;
-    const stop = () => {
-        if (active && !active.isKilled)
-            vm._stopThread?.(active);
-        active = undefined;
-    };
-    signal.addEventListener('abort', stop, { once: true });
-    try {
-        const value = await functions.call(predicate, [ref], callerId, {
-            onThread(thread) {
-                active = thread;
-                if (signal.aborted)
-                    stop();
-            }
-        });
-        return active?.isKilled ? error('CANCELLED') : success(value);
-    }
-    finally {
-        signal.removeEventListener('abort', stop);
-        active = undefined;
-    }
-}
 // Never use the VM's stage fallback. A clone can outlive a local variable on its original.
 export function scalar(target, id) {
     const vars = target.variables;
@@ -80,18 +49,14 @@ export async function findWhere(vm, registry, caller, signal, sprite, predicate)
     const candidates = registry.candidates(sprite);
     if (!candidates)
         return error('NOT_FOUND');
-    const functions = Reflect.get(vm, functionsKey);
-    if (!functions?.callResult && !(functions?.resolve && functions.call))
-        return error('UNAVAILABLE');
     const matches = [];
     try {
         for (const { ref } of candidates) {
             if (!registry.entry(ref))
                 continue;
-            const result = await callPredicate(vm, functions, predicate, ref, caller.id, signal);
-            if (signal.aborted || !registry.contains(caller) || Reflect.get(vm, functionsKey) !== functions) {
+            const result = await callFunction(vm, predicate, [ref], caller.id, { signal });
+            if (signal.aborted || !registry.contains(caller))
                 return error('CANCELLED');
-            }
             if (!registry.entry(ref))
                 continue;
             if (!result.ok)

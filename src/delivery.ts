@@ -1,14 +1,9 @@
+import {eventMenus} from '@kubohiroya/turbowarp-runtime-adapter/ports';
 import {error, success, type Clone, type CloneTarget, type CloneVM, type EventRef,
   type Result, type Thread} from './api.js';
 import type {Registry} from './registry.js';
 
 const eventsKey = Symbol.for('@kubohiroya/turbowarp-events/events/v1');
-const symbolsKey = Symbol.for('@kubohiroya/turbowarp-named-values/symbols/v1');
-interface Symbols {
-  onChange?(listener: () => void): () => void;
-  registerMenu?(field: {opcode: string; field: string; use: 'event'}): void;
-  menuItems?(targetId: string, use: 'event'): {text: string; value: string}[];
-}
 interface Context {kind: string; signal: AbortSignal; data: unknown}
 interface TargetEvents {
   receive(event: EventRef, id: string, handle: (context: Context) => Promise<void>,
@@ -26,10 +21,6 @@ interface Events {
 type Registration = {port: TargetEvents; value: string; remove: () => void};
 type Run = {target: CloneTarget; finish: (stop?: boolean) => void};
 
-export function symbols(vm: CloneVM): Symbols | undefined {
-  return Reflect.get(vm, symbolsKey);
-}
-
 export function events(vm: CloneVM): Events | undefined {
   const service: Events | undefined = Reflect.get(vm, eventsKey);
   if (service?.version === 1 && service.capabilities?.()?.targeted) return service;
@@ -39,14 +30,21 @@ export class Delivery {
   private readonly hats = new Map<CloneTarget, Map<string, Registration>>();
   private readonly running = new Map<Thread, Run>();
   readonly changes = new WeakMap<object, Clone>();
-  private menus: Symbols | undefined;
+  private readonly menus: ReturnType<typeof eventMenus>;
   private provider: Events | undefined;
   private epoch: number | undefined;
   private stopWatching: (() => void) | undefined;
   private dirty = true;
   private indexed = new WeakMap<CloneTarget, {port: TargetEvents; blocks: CloneTarget['blocks']}>();
 
-  constructor(private readonly vm: CloneVM, private readonly opcode: (key: string) => string) {}
+  constructor(private readonly vm: CloneVM, private readonly opcode: (key: string) => string) {
+    this.menus = eventMenus([{opcode: opcode('whenAddressed'), field: 'EVENT'}, {opcode: opcode('menu_events'), field: 'events'}],
+      provider => {
+        this.invalidate();
+        this.stopWatching?.();
+        this.stopWatching = provider?.onChange?.(() => this.invalidate());
+      });
+  }
 
   private ready() {
     const service = events(this.vm);
@@ -147,15 +145,7 @@ export class Delivery {
   }
 
   sync(registry: Registry) {
-    const provider = symbols(this.vm);
-    if (this.menus !== provider) {
-      this.invalidate();
-      this.stopWatching?.();
-      this.menus = provider;
-      this.stopWatching = provider?.onChange?.(() => this.invalidate());
-      provider?.registerMenu?.({opcode: this.opcode('whenAddressed'), field: 'EVENT', use: 'event'});
-      provider?.registerMenu?.({opcode: this.opcode('menu_events'), field: 'events', use: 'event'});
-    }
+    this.menus(this.vm);
     const service = this.ready();
     const entries = registry.sync();
     if (this.provider !== service || this.dirty || (!service && this.hats.size)) {
@@ -204,7 +194,6 @@ export class Delivery {
   dispose() {
     this.stopWatching?.();
     this.stopWatching = undefined;
-    this.menus = undefined;
   }
 
   reset() {

@@ -135,13 +135,6 @@ export type CloneOptions = {
     targetNotifications?: boolean;
     projectOpcode?: (opcode: string) => string;
 };
-export declare const success: <T>(value: T) => {
-    ok: true;
-    value: T;
-};
-export declare const error: (code: string) => {
-    ok: false;
-    code: string;
-};
+export { failure as error, success } from '@kubohiroya/turbowarp-runtime-adapter/extension';
 /** @deprecated Use the Clone and Clones type names. */
 export type { Clone as Actor, Clones as Actors, CloneVariable as ActorVariable, ClonePort as ActorPort, CloneService as ActorService, CloneTarget as ActorTarget, CloneVM as ActorVM, CloneOptions as ActorOptions };
