@@ -100,7 +100,7 @@ describe('live clones', () => {
     const listener = vi.fn();
     api.onChange(listener);
     const calls = vi.fn(() => new Promise(() => {}));
-    Reflect.set(vm, Symbol.for('@kubohiroya/turbowarp-named-functions/function-calls/v1'), {tryCall: calls});
+    Reflect.set(vm, Symbol.for('@kubohiroya/turbowarp-named-functions/function-calls/v1'), {callResult: calls});
     const pending = api.findWhere({ownerId: 'owner'}, 'test');
     after();
     vm.emit(event);
@@ -232,8 +232,8 @@ describe('queries and blocks', () => {
     const {api, a, c, remove, service, vm, targets, clone} = project();
     const selected = service.forTarget(c).self();
     const predicate = '{"$function":"choose","with":{"scope":{"n":1}}}';
-    const tryCall = vi.fn(async () => ({ok: true, value: true as unknown}));
-    tryCall.mockImplementationOnce(async () => {
+    const callResult = vi.fn(async () => ({ok: true, value: true as unknown}));
+    callResult.mockImplementationOnce(async () => {
       targets.push(clone('new', '追加'));
       return {ok: true, value: true};
     }).mockImplementationOnce(async () => {
@@ -242,11 +242,11 @@ describe('queries and blocks', () => {
     });
     const sprite = {ownerId: 'owner'};
     expect(await api.findWhere(sprite, predicate)).toMatchObject({code: 'UNAVAILABLE'});
-    Reflect.set(vm, Symbol.for('@kubohiroya/turbowarp-named-functions/function-calls/v1'), {tryCall});
+    Reflect.set(vm, Symbol.for('@kubohiroya/turbowarp-named-functions/function-calls/v1'), {callResult});
     expect(value(await api.findWhere(sprite, predicate))).toEqual([selected]);
-    expect(tryCall).toHaveBeenLastCalledWith(predicate, [selected], 'stage', {signal: expect.any(AbortSignal)});
-    expect(tryCall).toHaveBeenCalledTimes(3);
-    tryCall.mockResolvedValue({ok: true, value: 1});
+    expect(callResult).toHaveBeenLastCalledWith(predicate, [selected], 'stage', {signal: expect.any(AbortSignal)});
+    expect(callResult).toHaveBeenCalledTimes(3);
+    callResult.mockResolvedValue({ok: true, value: 1});
     expect(await api.findWhere(sprite, predicate)).toMatchObject({code: 'NOT_BOOLEAN'});
   });
 
@@ -387,15 +387,15 @@ const waits = ({signal}: Options) => new Promise(resolve =>
   signal.addEventListener('abort', () => resolve(cancelled), {once: true}));
 
 describe('Named Functions 0.30.0', () => {
-  it('passes on each failure code, and needs a version with tryCall', async () => {
+  it('passes on each failure code, and needs a version with callResult', async () => {
     const {api, vm} = project();
     Reflect.set(vm, callsKey, {resolve: () => ({}), call: async () => true});
     expect(await api.findWhere(sprite, 'old')).toMatchObject({code: 'UNAVAILABLE'});
     for (const code of ['NOT_FOUND', 'OUT_OF_SCOPE', 'INVALID_ARGUMENTS', 'EXECUTION_FAILED']) {
-      Reflect.set(vm, callsKey, {tryCall: async () => ({ok: false, code, message: ''})});
+      Reflect.set(vm, callsKey, {callResult: async () => ({ok: false, code, message: ''})});
       expect(await api.findWhere(sprite, 'test')).toMatchObject({ok: false, code});
     }
-    Reflect.set(vm, callsKey, {tryCall: async () => ({ok: true, value: 'true'})});
+    Reflect.set(vm, callsKey, {callResult: async () => ({ok: true, value: 'true'})});
     expect(await api.findWhere(sprite, 'text')).toMatchObject({code: 'NOT_BOOLEAN'});
   });
 
@@ -406,7 +406,7 @@ describe('Named Functions 0.30.0', () => {
     threads.push(caller);
     const prior = vm.listenerCount('AFTER_EXECUTE');
     const signals: AbortSignal[] = [];
-    Reflect.set(vm, callsKey, {tryCall: async (predicate: string, _: string[], __: string, options: Options) => {
+    Reflect.set(vm, callsKey, {callResult: async (predicate: string, _: string[], __: string, options: Options) => {
       if (predicate !== 'wait') return {ok: true, value: true};
       signals.push(options.signal);
       return waits(options);
@@ -424,15 +424,15 @@ describe('Named Functions 0.30.0', () => {
 
   it('cancels while waiting and before calling, and stops when the provider is gone', async () => {
     const {vm, api} = project();
-    const tryCall = vi.fn((_: string, __: string[], ___: string, options: Options) => waits(options));
-    Reflect.set(vm, callsKey, {tryCall});
+    const callResult = vi.fn((_: string, __: string[], ___: string, options: Options) => waits(options));
+    Reflect.set(vm, callsKey, {callResult});
     const controller = new AbortController();
     const waiting = api.findWhere(sprite, 'wait', {signal: controller.signal});
     controller.abort();
     expect(await waiting).toMatchObject({code: 'CANCELLED'});
     expect(await api.findWhere(sprite, 'wait', {signal: controller.signal})).toMatchObject({code: 'CANCELLED'});
-    expect(tryCall).toHaveBeenCalledTimes(1);
-    Reflect.set(vm, callsKey, {tryCall: async () => {
+    expect(callResult).toHaveBeenCalledTimes(1);
+    Reflect.set(vm, callsKey, {callResult: async () => {
       Reflect.deleteProperty(vm, callsKey);
       return {ok: true, value: true};
     }});

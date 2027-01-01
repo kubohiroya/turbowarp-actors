@@ -86,11 +86,11 @@ var symbolsOf = (runtime) => runtime && Reflect.get(runtime, SYMBOLS_PORT);
 /** Undefined when Named Functions is missing or too old to report failure and cancellation. */
 function functionsOf(runtime) {
 	const port = runtime && Reflect.get(runtime, FUNCTION_CALLS_PORT);
-	return typeof port?.tryCall === "function" ? port : void 0;
+	return typeof port?.callResult === "function" ? port : void 0;
 }
 /** Calls a function as a script of the target would. Never rejects. */
 function callFunction(runtime, callee, args, targetId, options) {
-	return functionsOf(runtime)?.tryCall(callee, args, targetId, options) ?? Promise.resolve(failure("UNAVAILABLE"));
+	return functionsOf(runtime)?.callResult(callee, args, targetId, options) ?? Promise.resolve(failure("UNAVAILABLE"));
 }
 /**
 * Registers the menus of events once with each Named Values that turns up. Call the returned function whenever the

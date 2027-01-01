@@ -51,7 +51,7 @@ export function register(scratch) {
 
 - `installClones(runtime)` は VM ごとに同じサービスを返します。初回に `{projectOpcode}` を指定できます。ホストは実体を `forTarget` に渡します。ハットは Plus VM の `getThreadExecutionPort().startScript` と実行通知を使います。Events の `attachContext` で受信中のスレッドに内容を結び、終了・中断で解除します。`sendTo` は受理件数を返し、該当なしは成功で 0 です。
 - `read(ref)` は参照、スプライト名、名前、座標、向き、大きさ、表示状態の読み取り専用の写しを返します。`readVariable(ref, {ownerId, variableId})` は指定したクローンの専用変数を直接読みます。`hasVariable` は値を読まずに有無を確認します。`listVariables(ref)` は原本ID、変数ID、名前を持つ読み取り専用の一覧を返します。ブロックの一覧は変数名のJSON配列です。値が配列やオブジェクトの場合、APIは写し、ブロックはJSON文字列を返します。公開設定も Named Values の登録も不要です。原本には標準の「調べる」を使います。ステージ変数・クラウド変数・リスト・スコープ変数は除外します。メニューには一意な変数IDを保存し、名前で代用しません。旧形式の原本IDは実行時の原本と一致する場合に限り有効です。`findWhere({ownerId}, predicate)` は Named Functions に関数名または捕捉付きの関数参照の JSON 文字列と各参照を順次渡します。真偽値だけを受け付け、ブロックは JSON の配列を返します。
-- 条件の関数には `tryCall` のある Named Functions 0.30.0 以降が必要で、なければ `UNAVAILABLE` です。失敗は `NOT_FOUND`、`OUT_OF_SCOPE`、`EXECUTION_FAILED` など Named Functions のコードをそのまま返し、真偽以外の結果は `NOT_BOOLEAN` です。`findWhere({ownerId}, predicate, {signal})` で個別に中断できます。ブロック実行では呼出元スクリプトの停止時にも、処理中の条件判定を中断します。
+- 条件の関数には `callResult` のある Named Functions 0.30.0 以降が必要で、なければ `UNAVAILABLE` です。失敗は `NOT_FOUND`、`OUT_OF_SCOPE`、`CALL_FAILED` など Named Functions のコードをそのまま返し、真偽以外の結果は `NOT_BOOLEAN` です。`findWhere({ownerId}, predicate, {signal})` で個別に中断できます。ブロック実行では呼出元スクリプトの停止時にも、処理中の条件判定を中断します。
 - 参照は同一 VM の1回の実行内でのみ有効です。停止、次の緑の旗、作品切替で待機と `onChange` 購読も破棄します。再実行時に `forTarget` で取得し直してください。購読ごとの解除関数もあります。API の失敗は `{ok:false, code}` で、例に `STALE_REF`、`NOT_FOUND`、`AMBIGUOUS`、`UNAVAILABLE` があります。ブロックは空文字または偽を返し、エラーは同じスレッドの次の成功まで「直前のクローン操作のエラー」で読めます。
 
 ## クローンのキーを登録して使う
