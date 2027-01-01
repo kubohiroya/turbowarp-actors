@@ -1,6 +1,6 @@
 {
   "name": "@kubohiroya/turbowarp-clones",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "Find live clones, read their local variables and send events to individual clones.",
   "author": {
     "name": "Hiroya Kubo",

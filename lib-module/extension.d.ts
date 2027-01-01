@@ -1,5 +1,6 @@
 import type { ScratchApi, TurboWarpExtension } from './runtime-api.js';
 import { type Clones, type CloneTarget, type Thread } from './api.js';
+import { type MenuItem } from './variable-menus.js';
 type Args = Record<string, unknown>;
 type Util = {
     target: CloneTarget;
@@ -17,7 +18,9 @@ export declare class ClonesExtension implements TurboWarpExtension {
     private readonly errors;
     private readonly loops;
     private readonly owned;
+    private readonly variables?;
     constructor(scratch: ScratchApi, api?: Clones | undefined);
+    private get japanese();
     dispose(): void;
     getInfo(): {
         id: string;
@@ -95,10 +98,7 @@ export declare class ClonesExtension implements TurboWarpExtension {
         text: string;
         value: string;
     }[];
-    variableItems(targetId?: string): {
-        text: string;
-        value: string;
-    }[];
+    variableItems(targetId?: string): MenuItem[];
     hasProvider(_args?: Args, util?: Util): boolean;
     private port;
     private result;
@@ -120,6 +120,8 @@ export declare class ClonesExtension implements TurboWarpExtension {
     forEach(args: Args, util: LoopUtil): void;
     current(_: Args, { thread }: Util): string;
     read(args: Args, util: Util): string | number | boolean;
+    /** Sprites from the same file share variable IDs, so the clone decides whose variable a choice is. */
+    private variable;
     readVariable(args: Args, util: Util): string | number | boolean;
     hasVariable(args: Args, util: Util): boolean;
     listVariables(args: Args, util: Util): string;

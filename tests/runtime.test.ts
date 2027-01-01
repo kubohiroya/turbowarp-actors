@@ -204,7 +204,7 @@ describe('queries and blocks', () => {
     expect(value(api.listVariables(ref)).map(item => item.variableId)).toEqual(['name']);
   });
 
-  it('restores a menu after reload without following names, ambiguous ids or mismatched owners', () => {
+  it('restores a menu after reload without following names or mismatched owners', () => {
     const saved = createExtension(project().scratch).variableItems('stage').find(item => item.text.endsWith(' / HP'))!.value;
     expect(JSON.parse(saved)).toEqual({variableId: 'health'});
     const {scratch, a, targets, owner, stage, api} = project();
@@ -219,8 +219,8 @@ describe('queries and blocks', () => {
     expect(get(JSON.stringify({ownerId: 'owner', variableId: 'health'}))).toBe('');
     expect(get(JSON.stringify({ownerId: owner.id, variableId: 'health'}))).toBe(23);
     targets.push({...owner, id: 'other', sprite: {name: 'Other'}});
-    expect(get(saved)).toBe('');
-    expect(ext.variableItems('stage')[0]!.value).toBe('');
+    expect(get(saved)).toBe(23);
+    expect(ext.variableItems('stage').map(item => item.text)).toEqual(['村人, Other / actorName', '村人, Other / Life']);
     targets.pop();
     Reflect.deleteProperty(owner.variables, 'health');
     Object.assign(owner.variables, {newId: {name: 'Life', value: 10, type: ''}});

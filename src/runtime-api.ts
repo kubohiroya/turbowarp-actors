@@ -1,4 +1,4 @@
-import type {CloneVM} from './api.js';
+import type {CloneTarget, CloneVM} from './api.js';
 /** Structural host contract; owners may extend it for optional TurboWarp capabilities. */
 export interface TurboWarpExtension {
   getInfo(): Record<string, unknown>;
@@ -10,8 +10,17 @@ export interface ScratchTranslate {
   (message: {default: string; description?: string}, placeholders?: Record<string, string | number>): string;
 }
 
+export interface ScratchVM {
+  runtime: CloneVM;
+  editingTarget?: CloneTarget | null;
+  refreshWorkspace?(): void;
+  on?(event: 'targetsUpdate', listener: () => void): unknown;
+  off?(event: 'targetsUpdate', listener: () => void): unknown;
+  removeListener?(event: 'targetsUpdate', listener: () => void): unknown;
+}
+
 export interface ScratchApi {
-  vm?: {runtime: CloneVM};
+  vm?: ScratchVM;
   extensions: {
     projectOpcode?(opcode: string): string;
     unsandboxed: boolean;

@@ -70,6 +70,8 @@ export interface CloneTarget {
   blocks?: {
     getScripts(): readonly string[];
     getBlock(id: string): {opcode: string; fields?: Record<string, {value: unknown}>} | undefined;
+    readonly _blocks?: Record<string, {opcode: string; fields?: Record<string, {value: unknown}>} | undefined>;
+    resetCache?(): void;
   };
 }
 

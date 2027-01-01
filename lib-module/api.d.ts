@@ -102,6 +102,13 @@ export interface CloneTarget {
                 value: unknown;
             }>;
         } | undefined;
+        readonly _blocks?: Record<string, {
+            opcode: string;
+            fields?: Record<string, {
+                value: unknown;
+            }>;
+        } | undefined>;
+        resetCache?(): void;
     };
 }
 export interface Thread {
