@@ -8,7 +8,7 @@
 (function (Scratch) {
   'use strict';
 
-// node_modules/.pnpm/@kubohiroya+turbowarp-runtime-adapter@0.7.0/node_modules/@kubohiroya/turbowarp-runtime-adapter/dist/extension.js
+// node_modules/.pnpm/@kubohiroya+turbowarp-runtime-adapter@0.7.2/node_modules/@kubohiroya/turbowarp-runtime-adapter/dist/extension.js
 /** What every extension of the family needs to describe itself to TurboWarp. No DOM and no VM. */
 /** What an entry for bundles says about the extension before there is a host. */
 var moduleMetadata = ({ id, unsandboxed }) => Object.freeze({
@@ -74,7 +74,7 @@ var extensionConfig = Object.freeze({
 	docsURI: "https://github.com/kubohiroya/turbowarp-clones#readme",
 	blockIconURI: "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0OCA0OCI+PHJlY3Qgd2lkdGg9IjQ4IiBoZWlnaHQ9IjQ4IiByeD0iMTIiIGZpbGw9IiNCNTQ3MjYiLz48ZyBzdHJva2U9IndoaXRlIiBmaWxsPSJub25lIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHN0cm9rZS13aWR0aD0iMyI+PGNpcmNsZSBjeD0iMTciIGN5PSIxNyIgcj0iNiIvPjxwYXRoIGQ9Ik02IDM2di0zYTExIDExIDAgMCAxIDIyIDB2M00yOSAxMWE2IDYgMCAwIDEgMCAxMm00IDNxOCAyIDggMTAiLz48L2c+PC9zdmc+Cg=="
 });
-// node_modules/.pnpm/@kubohiroya+turbowarp-runtime-adapter@0.7.0/node_modules/@kubohiroya/turbowarp-runtime-adapter/dist/ports.js
+// node_modules/.pnpm/@kubohiroya+turbowarp-runtime-adapter@0.7.2/node_modules/@kubohiroya/turbowarp-runtime-adapter/dist/ports.js
 /**
 * How an extension uses the symbols of Named Values and the functions of Named Functions. Those two decide who may use
 * what; nothing here repeats their rules. Ports are looked up at each use, so the order of loading does not matter.
@@ -1123,6 +1123,131 @@ function installClones(vm, options = {}) {
 	delivery.sync(registry);
 	return service;
 }
+// src/variable-menus.ts
+var variableValue = (variableId) => JSON.stringify({ variableId });
+/** Older works also saved the runtime ID of the original. */
+function readVariableValue(value) {
+	try {
+		const parsed = typeof value === "string" ? JSON.parse(value) : value;
+		if (typeof parsed?.variableId !== "string" || !parsed.variableId) return;
+		if (Object.hasOwn(parsed, "ownerId") && typeof parsed.ownerId !== "string") return;
+		return parsed;
+	} catch {}
+}
+var scalars = (owner) => Object.keys(owner.variables ?? {}).flatMap((id) => {
+	const local = scalar(owner, id);
+	return local ? [{
+		id,
+		name: local.name
+	}] : [];
+});
+/** Lists the variables of all sprites, and keeps the choices in blocks right while sprites are edited. */
+var VariableMenus = class {
+	constructor(editor, opcode, missing) {
+		this.editor = editor;
+		this.opcode = opcode;
+		this.missing = missing;
+		this.known = /* @__PURE__ */ new WeakSet();
+		this.names = "";
+		this.listener = () => this.follow();
+		this.vm = editor.runtime;
+		editor.on?.("targetsUpdate", this.listener);
+		this.follow();
+	}
+	dispose() {
+		(this.editor.off ?? this.editor.removeListener)?.call(this.editor, "targetsUpdate", this.listener);
+	}
+	/** The VM shows the blocks of another sprite before it tells the runtime, so its own answer comes first. */
+	edited(targetId) {
+		return this.editor.editingTarget ?? this.vm.targets.find((target) => target.id === targetId) ?? this.vm.getEditingTarget?.();
+	}
+	items(targetId) {
+		const owners = /* @__PURE__ */ new Map();
+		for (const owner of this.vm.targets.filter(original)) for (const { id, name } of scalars(owner)) {
+			const found = owners.get(id) ?? [];
+			found.push({
+				sprite: spriteName(owner),
+				name
+			});
+			owners.set(id, found);
+		}
+		const items = Array.from(owners, ([id, found]) => ({
+			value: variableValue(id),
+			text: this.label(found)
+		}));
+		const values = new Set(items.map((item) => item.value));
+		for (const { value } of this.fields(this.edited(targetId))) {
+			const choice = readVariableValue(value);
+			if (!choice || values.has(String(value))) continue;
+			values.add(String(value));
+			const owner = choice.ownerId === void 0 ? void 0 : this.vm.targets.find((target) => original(target) && target.id === choice.ownerId);
+			const local = owner && scalar(owner, choice.variableId);
+			items.push({
+				value: String(value),
+				text: owner && local ? spriteName(owner) + " / " + local.name : this.missing()
+			});
+		}
+		return items;
+	}
+	label(found) {
+		const sprites = found.map(({ sprite }) => sprite).join(", ");
+		return found.every(({ name }) => name === found[0].name) ? sprites + " / " + found[0].name : found.map(({ sprite, name }) => sprite + " / " + name).join(", ");
+	}
+	fields(target) {
+		return Object.values(target?.blocks?._blocks ?? {}).flatMap((block) => {
+			const field = block?.opcode === this.opcode ? block.fields?.variables : void 0;
+			return field ? [field] : [];
+		});
+	}
+	follow() {
+		const originals = this.vm.targets.filter(original);
+		const stage = this.vm.targets.find((target) => target.isStage);
+		const names = JSON.stringify(originals.map((target) => [target.id, spriteName(target)]));
+		const editing = this.edited();
+		if (names === this.names && editing?.id === this.shown?.targetId) return;
+		this.names = names;
+		const opened = !stage || !this.known.has(stage);
+		if (!opened) {
+			const before = originals.filter((target) => this.known.has(target.sprite));
+			for (const target of originals) if (!this.known.has(target.sprite)) this.useOwn(target, before);
+		}
+		if (stage) this.known.add(stage);
+		for (const target of originals) this.known.add(target.sprite);
+		const used = new Set(this.fields(editing).map((field) => String(field.value)));
+		const labels = used.size ? JSON.stringify(this.items(editing.id).filter((item) => used.has(item.value))) : "";
+		const last = this.shown;
+		this.shown = editing && {
+			targetId: editing.id,
+			labels
+		};
+		if (!opened && last && last.targetId === editing?.id && last.labels !== labels) this.editor.refreshWorkspace?.();
+	}
+	/** The VM gives the variables of a duplicated sprite new IDs, but corrects only the blocks of Scratch. */
+	useOwn(copy, others) {
+		const fields = this.fields(copy);
+		if (!fields.length) return;
+		const base = (target) => spriteName(target).replace(/\d+$/, "");
+		const signature = (target) => JSON.stringify([
+			base(target),
+			Object.values(target.variables ?? {}).map(({ name, type }) => [name, type]).sort(),
+			this.fields(target).map((field) => String(field.value)).sort()
+		]);
+		const same = signature(copy);
+		const sources = others.filter((target) => base(target) === base(copy) && signature(target) === same);
+		const own = new Map(scalars(copy).map(({ id, name }) => [name, id]));
+		let changed = false;
+		for (const field of fields) {
+			const choice = readVariableValue(field.value);
+			if (!choice || scalar(copy, choice.variableId)) continue;
+			const source = sources.find((target) => scalar(target, choice.variableId) && (choice.ownerId === void 0 || choice.ownerId === target.id));
+			const id = source && own.get(scalar(source, choice.variableId).name);
+			if (!id) continue;
+			field.value = variableValue(id);
+			changed = true;
+		}
+		if (changed) copy.blocks?.resetCache?.();
+	}
+};
 // src/extension.ts
 var properties = {
 	ref: "参照",
@@ -1152,23 +1277,6 @@ function asReporter(result) {
 function property(clone, key) {
 	return typeof key === "string" && Object.hasOwn(properties, key) ? success(clone[key]) : failure("INVALID_PROPERTY");
 }
-function ownerOf(vm, variableId) {
-	const owners = vm?.targets.filter((t) => original(t) && Object.hasOwn(t.variables ?? {}, variableId));
-	return owners?.length === 1 ? owners[0] : void 0;
-}
-function variableRef(value, vm) {
-	try {
-		const parsed = typeof value === "string" ? JSON.parse(value) : value;
-		if (typeof parsed?.variableId !== "string" || !parsed.variableId) return;
-		if (typeof parsed.ownerId === "string") return parsed;
-		if (Object.hasOwn(parsed, "ownerId")) return;
-		const owner = ownerOf(vm, parsed.variableId);
-		if (owner) return {
-			ownerId: owner.id,
-			variableId: parsed.variableId
-		};
-	} catch {}
-}
 var ClonesExtension = class {
 	constructor(scratch, api) {
 		this.scratch = scratch;
@@ -1179,14 +1287,19 @@ var ClonesExtension = class {
 		this.owned = !api && !!vm && !Reflect.has(vm, CLONES_PORT);
 		if (vm) {
 			this.vm = vm;
+			this.variables = new VariableMenus(scratch.vm, projectOpcode(scratch, extensionConfig.id, "menu_variables"), () => this.japanese ? "（削除された変数）" : "(deleted variable)");
 			if (!api) this.service = installClones(vm, { projectOpcode: (local) => projectOpcode(scratch, extensionConfig.id, local) });
 		}
 	}
+	get japanese() {
+		return isJapanese(this.scratch);
+	}
 	dispose() {
+		this.variables?.dispose();
 		if (this.owned) this.service?.dispose();
 	}
 	getInfo() {
-		const japanese = isJapanese(this.scratch);
+		const { japanese } = this;
 		const choices = (values) => Object.entries(values).map(([value, label]) => ({
 			text: japanese ? label : value,
 			value
@@ -1237,15 +1350,7 @@ var ClonesExtension = class {
 		return items?.length ? items : none;
 	}
 	variableItems(targetId) {
-		if (targetId && !this.vm?.targets.some((target) => target.id === targetId)) return none;
-		const items = [];
-		for (const owner of this.vm?.targets.filter(original) ?? []) for (const variableId of Object.keys(owner.variables ?? {})) {
-			const local = scalar(owner, variableId);
-			if (local && ownerOf(this.vm, variableId) === owner) items.push({
-				text: spriteName(owner) + " / " + local.name,
-				value: JSON.stringify({ variableId })
-			});
-		}
+		const items = this.variables?.items(targetId) ?? [];
 		return items.length ? items : none;
 	}
 	hasProvider(_args, util) {
@@ -1359,14 +1464,30 @@ var ClonesExtension = class {
 		const clone = this.port(util)?.read(String(args.REF));
 		return this.result(util.thread, clone?.ok ? property(clone.value, args.PROPERTY) : clone);
 	}
+	/** Sprites from the same file share variable IDs, so the clone decides whose variable a choice is. */
+	variable(args, util) {
+		const choice = readVariableValue(args.VARIABLE);
+		if (!choice) return failure("INVALID_VARIABLE");
+		const { ownerId, variableId } = choice;
+		if (ownerId !== void 0) return success({
+			ownerId,
+			variableId
+		});
+		const own = this.port(util)?.listVariables(String(args.REF));
+		if (!own?.ok) return own;
+		const found = own.value.find((item) => item.variableId === variableId) ?? this.vm?.targets.filter((t) => original(t) && scalar(t, variableId)).map((t) => ({ ownerId: t.id }))[0];
+		return found ? success({
+			ownerId: found.ownerId,
+			variableId
+		}) : failure("INVALID_VARIABLE");
+	}
 	readVariable(args, util) {
-		const variable = variableRef(args.VARIABLE, this.vm);
-		return this.result(util.thread, asReporter(variable ? this.port(util)?.readVariable(String(args.REF), variable) : failure("INVALID_VARIABLE")));
+		const variable = this.variable(args, util);
+		return this.result(util.thread, asReporter(variable?.ok ? this.port(util)?.readVariable(String(args.REF), variable.value) : variable));
 	}
 	hasVariable(args, util) {
-		const variable = variableRef(args.VARIABLE, this.vm);
-		const found = variable ? this.port(util)?.hasVariable(String(args.REF), variable) : failure("INVALID_VARIABLE");
-		return this.result(util.thread, found) === true;
+		const variable = this.variable(args, util);
+		return this.result(util.thread, variable?.ok ? this.port(util)?.hasVariable(String(args.REF), variable.value) : variable) === true;
 	}
 	listVariables(args, util) {
 		const variables = this.port(util)?.listVariables(String(args.REF));

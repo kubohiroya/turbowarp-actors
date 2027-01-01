@@ -9,12 +9,12 @@ import {events} from './delivery.js';
 import {scalar} from './queries.js';
 import {original, spriteName} from './registry.js';
 import {CLONES_PORT, installClones} from './runtime.js';
+import {readVariableValue, VariableMenus, type MenuItem} from './variable-menus.js';
 
 type Args = Record<string, unknown>;
 type Util = {target: CloneTarget; thread: Thread};
 type LoopUtil = Util & {stackFrame: object; startBranch(branch: number, loop: boolean): void};
 type Loop = {frame: object; refs: readonly Ref[]; index: number};
-type MenuItem = {value: string; text: string};
 const properties = {ref: '参照', sprite: 'スプライト', name: '名前', x: 'x座標', y: 'y座標',
   direction: '向き', size: '大きさ', visible: '表示中'};
 const none = [{text: '—', value: ''}];
@@ -35,47 +35,39 @@ function property(clone: Clone, key: unknown) {
     success(clone[key as keyof Clone]) : error('INVALID_PROPERTY');
 }
 
-function ownerOf(vm: CloneVM | undefined, variableId: string) {
-  const owners = vm?.targets.filter(t => original(t) && Object.hasOwn(t.variables ?? {}, variableId));
-  return owners?.length === 1 ? owners[0] : undefined;
-}
-
-function variableRef(value: unknown, vm?: CloneVM): VariableRef | undefined {
-  try {
-    const parsed = typeof value === 'string' ? JSON.parse(value) : value;
-    if (typeof parsed?.variableId !== 'string' || !parsed.variableId) return;
-    // Legacy menus and direct callers provide a runtime owner. Never redirect a mismatched pair.
-    if (typeof parsed.ownerId === 'string') return parsed;
-    if (Object.hasOwn(parsed, 'ownerId')) return;
-    const owner = ownerOf(vm, parsed.variableId);
-    if (owner) return {ownerId: owner.id, variableId: parsed.variableId};
-  } catch { /* A missing or obsolete choice cannot address a variable. */ }
-}
-
 export class ClonesExtension implements TurboWarpExtension {
   private readonly service?: CloneService;
   private readonly vm?: CloneVM;
   private readonly errors = new WeakMap<Thread, string>();
   private readonly loops = new WeakMap<Thread, Loop[]>();
   private readonly owned: boolean;
+  private readonly variables?: VariableMenus;
 
   constructor(private readonly scratch: ScratchApi, readonly api?: Clones) {
     const vm = scratch.vm?.runtime;
     this.owned = !api && !!vm && !Reflect.has(vm, CLONES_PORT);
     if (vm) {
       this.vm = vm;
+      this.variables = new VariableMenus(scratch.vm!,
+        projectOpcode(scratch, extensionConfig.id, 'menu_variables'),
+        () => this.japanese ? '（削除された変数）' : '(deleted variable)');
       if (!api) this.service = installClones(vm, {
         projectOpcode: local => projectOpcode(scratch, extensionConfig.id, local)
       });
     }
   }
 
+  private get japanese() {
+    return isJapanese(this.scratch);
+  }
+
   dispose() {
+    this.variables?.dispose();
     if (this.owned) this.service?.dispose();
   }
 
   getInfo() {
-    const japanese = isJapanese(this.scratch);
+    const {japanese} = this;
     const choices = (values: Record<string, string>) =>
       Object.entries(values).map(([value, label]) => ({text: japanese ? label : value, value}));
     const described = describeExtension(this.scratch, extensionConfig, definitions, 'クローン');
@@ -109,17 +101,7 @@ export class ClonesExtension implements TurboWarpExtension {
   }
 
   variableItems(targetId?: string) {
-    if (targetId && !this.vm?.targets.some(target => target.id === targetId)) return none;
-    const items: MenuItem[] = [];
-    for (const owner of this.vm?.targets.filter(original) ?? []) {
-      for (const variableId of Object.keys(owner.variables ?? {})) {
-        const local = scalar(owner, variableId);
-        // Target IDs change on SB3 reload. Never resolve duplicate IDs by sprite order.
-        if (local && ownerOf(this.vm, variableId) === owner) {
-          items.push({text: spriteName(owner) + ' / ' + local.name, value: JSON.stringify({variableId})});
-        }
-      }
-    }
+    const items: MenuItem[] = this.variables?.items(targetId) ?? [];
     return items.length ? items : none;
   }
 
@@ -249,16 +231,30 @@ export class ClonesExtension implements TurboWarpExtension {
     return this.result(util.thread, clone?.ok ? property(clone.value, args.PROPERTY) : clone);
   }
 
+  /** Sprites from the same file share variable IDs, so the clone decides whose variable a choice is. */
+  private variable(args: Args, util: Util): Result<VariableRef> | undefined {
+    const choice = readVariableValue(args.VARIABLE);
+    if (!choice) return error('INVALID_VARIABLE');
+    const {ownerId, variableId} = choice;
+    if (ownerId !== undefined) return success({ownerId, variableId});
+    const own = this.port(util)?.listVariables(String(args.REF));
+    if (!own?.ok) return own;
+    const found = own.value.find(item => item.variableId === variableId) ??
+      // The clone can have lost a variable that its original has.
+      this.vm?.targets.filter(t => original(t) && scalar(t, variableId)).map(t => ({ownerId: t.id}))[0];
+    return found ? success({ownerId: found.ownerId, variableId}) : error('INVALID_VARIABLE');
+  }
+
   readVariable(args: Args, util: Util) {
-    const variable = variableRef(args.VARIABLE, this.vm);
-    return this.result(util.thread, asReporter(variable ?
-      this.port(util)?.readVariable(String(args.REF), variable) : error('INVALID_VARIABLE')));
+    const variable = this.variable(args, util);
+    return this.result(util.thread, asReporter(variable?.ok ?
+      this.port(util)?.readVariable(String(args.REF), variable.value) : variable));
   }
 
   hasVariable(args: Args, util: Util) {
-    const variable = variableRef(args.VARIABLE, this.vm);
-    const found = variable ? this.port(util)?.hasVariable(String(args.REF), variable) : error('INVALID_VARIABLE');
-    return this.result(util.thread, found) === true;
+    const variable = this.variable(args, util);
+    return this.result(util.thread, variable?.ok ?
+      this.port(util)?.hasVariable(String(args.REF), variable.value) : variable) === true;
   }
 
   listVariables(args: Args, util: Util) {
