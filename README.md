@@ -87,7 +87,7 @@ After initial indexing, key lookup uses maps and constant-time identity checks. 
 
 ## Build and test
 
-Use Node.js 26 and pnpm 11.28.8. The build produces the standalone extension, manifest and typed ESM entry.
+Use Node.js 26 and pnpm 12.31.0. The build produces the standalone extension, manifest and typed ESM entry.
 
 ```sh
 pnpm install --frozen-lockfile

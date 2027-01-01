@@ -87,7 +87,7 @@ if (added.ok && destination.ok && sender.sendToKey) {
 
 ## ビルドと検証
 
-Node.js 26 と pnpm 11.28.8 を使います。単体版、マニフェスト、型付き ESM を生成します。
+Node.js 26 と pnpm 12.31.0 を使います。単体版、マニフェスト、型付き ESM を生成します。
 
 ```sh
 pnpm install --frozen-lockfile
